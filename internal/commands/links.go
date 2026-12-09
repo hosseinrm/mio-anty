@@ -10,7 +10,7 @@ import (
 )
 
 func validInviteLink(link string) bool {
-	if len(link) > 512 {
+	if len(link) > 512 || strings.ContainsAny(link, " \t\r\n") {
 		return false
 	}
 	u, err := url.Parse(link)

@@ -45,11 +45,30 @@ func (e *Engine) Evaluate(ctx context.Context, m model.Message) (model.Decision,
 	if !validMessage(m) {
 		return initialDecision(m), ErrInvalidMessage
 	}
+	if e == nil {
+		d := initialDecision(m)
+		d.Status = "POLICY_UNAVAILABLE"
+		d.Reason = "ENGINE_UNCONFIGURED"
+		return d, ErrPolicyUnavailable
+	}
 	var s *Snapshot
 	if e.Provider != nil {
 		s, _ = e.Provider.Pin(m.BotID, m.ChatID)
 	}
 	return e.EvaluatePinned(ctx, m, s)
+}
+
+func resolveViolationAction(normalEnabled bool, normalAction string, strictEnabled bool, strictAction string, strictDuration int) (string, int) {
+	if !strictEnabled {
+		return normalAction, 0
+	}
+	if !normalEnabled {
+		return strictAction, strictDuration
+	}
+	if severity[strictAction] > severity[normalAction] {
+		return strictAction, strictDuration
+	}
+	return normalAction, 0
 }
 
 // EvaluatePinned lets orchestration use exactly one immutable revision across
@@ -58,6 +77,11 @@ func (e *Engine) EvaluatePinned(ctx context.Context, m model.Message, s *Snapsho
 	d := initialDecision(m)
 	if !validMessage(m) {
 		return d, ErrInvalidMessage
+	}
+	if e == nil {
+		d.Status = "POLICY_UNAVAILABLE"
+		d.Reason = "ENGINE_UNCONFIGURED"
+		return d, ErrPolicyUnavailable
 	}
 	if s == nil || s.Scope() != m.Scope {
 		d.Status = "POLICY_UNAVAILABLE"
@@ -71,10 +95,9 @@ func (e *Engine) EvaluatePinned(ctx context.Context, m model.Message, s *Snapsho
 	}
 	p := s.permissions(m.UserID, now)
 	var c Characteristics
-	if len(s.checks) > 0 {
-		c = Classify(m)
-	}
-	var violations []model.Violation
+	classified := false
+	var stackBuf [4]model.Violation
+	violations := stackBuf[:0]
 	// The immutable compiled plan contains only enabled content checkers.
 	for _, check := range s.checks {
 		l := check.lock
@@ -83,7 +106,7 @@ func (e *Engine) EvaluatePinned(ctx context.Context, m model.Message, s *Snapsho
 		if !enabled && !strict {
 			continue
 		}
-		if p.Bypasses(check.code) {
+		if p.BypassesMode(check.code, strict) {
 			continue
 		}
 		violated := false
@@ -91,6 +114,10 @@ func (e *Engine) EvaluatePinned(ctx context.Context, m model.Message, s *Snapsho
 			n := utf8.RuneCountInString(m.Text) + utf8.RuneCountInString(m.Caption)
 			violated = (s.policy.MinChars > 0 && n < s.policy.MinChars) || (s.policy.MaxChars > 0 && n > s.policy.MaxChars)
 		} else {
+			if !classified {
+				c = Classify(m)
+				classified = true
+			}
 			violated = c&check.mask != 0
 		}
 		if !violated {
@@ -106,44 +133,57 @@ func (e *Engine) EvaluatePinned(ctx context.Context, m model.Message, s *Snapsho
 				continue
 			}
 		}
-		action := l.Action
-		duration := 0
-		if strict {
-			action = s.policy.StrictAction
-			duration = s.policy.StrictDurationSeconds
-		}
+		action, duration := resolveViolationAction(enabled && !p.BypassesMode(check.code, false), l.Action, strict, s.policy.StrictAction, s.policy.StrictDurationSeconds)
 		violations = append(violations, model.Violation{Checker: check.code, Reason: "LOCK_" + check.code, Action: action, DurationSeconds: duration})
 	}
-	if !p.Bypasses("FILTER") {
+	strictFilter := s.policy.StrictEnabled && s.policy.Strict["FILTER"]
+	if s.HasFilters() && !p.BypassesMode("FILTER", strictFilter) {
+		before := len(violations)
 		if m.Text != "" {
-			violations = append(violations, s.matcher.match(m.Text)...)
+			violations = s.matcher.matchInto(m.Text, violations)
 		}
 		if m.Caption != "" {
-			violations = append(violations, s.matcher.match(m.Caption)...)
+			violations = s.matcher.matchInto(m.Caption, violations)
+		}
+		if strictFilter {
+			normalApplies := !p.BypassesMode("FILTER", false)
+			for i := before; i < len(violations); i++ {
+				violations[i].Action, violations[i].DurationSeconds = resolveViolationAction(normalApplies, violations[i].Action, true, s.policy.StrictAction, s.policy.StrictDurationSeconds)
+			}
 		}
 	}
-	for _, guard := range []struct {
+	guards := [2]struct {
 		kind, code string
 		policy     model.CounterPolicy
-	}{{"flood", "FLOOD", s.policy.Flood}, {"limit", "LIMIT", s.policy.Limit}} {
-		if m.Edited || m.Service || !guard.policy.Enabled || p.Bypasses(guard.code) {
+	}{{"flood", "FLOOD", s.policy.Flood}, {"limit", "LIMIT", s.policy.Limit}}
+	for _, guard := range guards {
+		strictGuard := s.policy.StrictEnabled && s.policy.Strict[guard.code]
+		if m.Edited || m.Service || !guard.policy.Enabled || p.BypassesMode(guard.code, strictGuard) {
 			continue
 		}
 		if e.Counters == nil {
 			d.Status = "DEPENDENCY_UNAVAILABLE"
 			d.Reason = "COUNTER_" + guard.code + "_UNAVAILABLE"
-			d.Violations = violations
+			if len(violations) > 0 {
+				d.Violations = append([]model.Violation(nil), violations...)
+			}
 			return d, ErrDependencyUnavailable
+		}
+		if ctx == nil {
+			ctx = context.Background()
 		}
 		count, err := e.Counters.Increment(ctx, m.Scope, m.UserID, guard.kind, s.Revision(), time.Duration(guard.policy.WindowMS)*time.Millisecond, m.UpdateID)
 		if err != nil {
 			d.Status = "DEPENDENCY_UNAVAILABLE"
 			d.Reason = "COUNTER_" + guard.code + "_UNAVAILABLE"
-			d.Violations = violations
+			if len(violations) > 0 {
+				d.Violations = append([]model.Violation(nil), violations...)
+			}
 			return d, ErrDependencyUnavailable
 		}
 		if count > int64(guard.policy.Count) {
-			violations = append(violations, model.Violation{Checker: guard.code, Reason: guard.code + "_COUNT_EXCEEDED", Action: guard.policy.Action})
+			action, duration := resolveViolationAction(!p.BypassesMode(guard.code, false), guard.policy.Action, strictGuard, s.policy.StrictAction, s.policy.StrictDurationSeconds)
+			violations = append(violations, model.Violation{Checker: guard.code, Reason: guard.code + "_COUNT_EXCEEDED", Action: action, DurationSeconds: duration})
 		}
 	}
 	return Decide(d, violations), nil
@@ -159,6 +199,22 @@ func Decide(base model.Decision, violations []model.Violation) model.Decision {
 	base.DurationSeconds = 0
 	if len(violations) == 0 {
 		base.Violations = nil
+		return base
+	}
+	if len(violations) == 1 {
+		v := violations[0]
+		out := []model.Violation{v}
+		base.Violations = out
+		if severity[v.Action] > 0 {
+			base.Action = v.Action
+			base.Reason = v.Reason
+			base.DurationSeconds = v.DurationSeconds
+			base.Delete = true
+			return base
+		}
+		base.Reason = "INVALID_VIOLATION_1"
+		base.Status = "POLICY_UNAVAILABLE"
+		base.Action = "NONE"
 		return base
 	}
 	out := append([]model.Violation(nil), violations...)

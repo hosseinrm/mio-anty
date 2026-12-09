@@ -331,12 +331,20 @@ func TestPostgresRestrictionSupersessionAndKickOrder(t *testing.T) {
 	if err = s.Pool.QueryRow(ctx, "SELECT status FROM telegram.action_jobs WHERE bot_id=$1 AND action_type='banChatMember'", sc.BotID).Scan(&status); err != nil || status != "CANCELLED" {
 		t.Fatal(status, err)
 	}
+	var restrictionStatus string
+	var revokedAt *time.Time
+	if err = s.Pool.QueryRow(ctx, "SELECT status,revoked_at FROM moderation.member_restrictions WHERE bot_id=$1 AND chat_id=$2 AND user_id=$3 AND restriction_type='BAN'", sc.BotID, sc.ChatID, target).Scan(&restrictionStatus, &revokedAt); err != nil || restrictionStatus != "REVOKING" || revokedAt != nil {
+		t.Fatalf("expected REVOKING before Telegram confirmation, got status=%q revokedAt=%v err=%v", restrictionStatus, revokedAt, err)
+	}
 	n, err = s.StartAttempt(ctx, as[0])
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = s.FinishAction(ctx, as[0], n, ActionOutcome{Status: "SUCCEEDED"}); err != nil {
 		t.Fatal(err)
+	}
+	if err = s.Pool.QueryRow(ctx, "SELECT status,revoked_at FROM moderation.member_restrictions WHERE bot_id=$1 AND chat_id=$2 AND user_id=$3 AND restriction_type='BAN'", sc.BotID, sc.ChatID, target).Scan(&restrictionStatus, &revokedAt); err != nil || restrictionStatus != "REVOKED" || revokedAt == nil {
+		t.Fatalf("expected REVOKED after Telegram confirmation, got status=%q revokedAt=%v err=%v", restrictionStatus, revokedAt, err)
 	}
 	if _, err = s.CommandModeration(ctx, sc, owner, target, "kick", "KICK", 0); err != nil {
 		t.Fatal(err)
@@ -574,3 +582,51 @@ func TestPostgresOverlayExpirySurvivesPolicyMutation(t *testing.T) {
 		t.Fatal("expired overlay/hash drift", err)
 	}
 }
+
+func TestPostgresTenantIsolationAndAuditImmutability(t *testing.T) {
+	s, scA := testStore(t)
+	ctx := context.Background()
+	ownerA := scA.BotID + 1
+	ownerB := scA.BotID + 50
+	memberB := scA.BotID + 51
+	scB := model.Scope{BotID: scA.BotID, ChatID: scA.ChatID - 7}
+
+	if err := s.Register(ctx, scB, model.User{ID: ownerB}, "Group B", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetEncryptionKey(bytes.Repeat([]byte{23}, 32)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetGroupLink(ctx, scB, ownerB, "link-b", "https://t.me/+GroupBPrivateLink"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Cross-group authorization isolation: Group A owner has zero authority in Group B.
+	if _, err := s.CommandModeration(ctx, scB, ownerA, memberB, "cross-ban", "BAN", 0); err == nil {
+		t.Fatal("group A owner moderated group B member")
+	}
+	if _, err := s.GetGroupLink(ctx, scB, ownerA); err == nil {
+		t.Fatal("group A owner read group B private invite link")
+	}
+
+	// Record durable DENIED audit event and verify append-only immutability for runtime DB role.
+	if err := s.AuditDenied(ctx, scB, ownerA, "CROSS_TENANT_ACCESS"); err != nil {
+		t.Fatal(err)
+	}
+	var deniedCount int
+	if err := s.Pool.QueryRow(ctx, "SELECT count(*) FROM audit.audit_events WHERE bot_id=$1 AND chat_id=$2 AND actor_user_id=$3 AND action_code='CROSS_TENANT_ACCESS' AND outcome='DENIED'", scB.BotID, scB.ChatID, ownerA).Scan(&deniedCount); err != nil || deniedCount != 1 {
+		t.Fatalf("denied audit event missing: count=%d err=%v", deniedCount, err)
+	}
+	for _, stmt := range []string{
+		"UPDATE audit.audit_events SET outcome='SUCCESS' WHERE bot_id=$1",
+		"DELETE FROM audit.audit_events WHERE bot_id=$1",
+	} {
+		if _, err := s.Pool.Exec(ctx, stmt, scB.BotID); err == nil {
+			t.Fatalf("runtime role mutated append-only audit log with %q", stmt)
+		}
+	}
+	if _, err := s.Pool.Exec(ctx, "TRUNCATE audit.audit_events"); err == nil {
+		t.Fatal("runtime role truncated append-only audit log")
+	}
+}
+

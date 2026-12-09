@@ -19,6 +19,9 @@ var ErrEncryptionUnavailable = errors.New("invite link encryption is not configu
 
 // SetEncryptionKey is startup-only and copies the key into an immutable cipher.
 func (s *Store) SetEncryptionKey(key []byte) error {
+	if s == nil {
+		return errors.New("store not initialized")
+	}
 	if len(key) != 32 {
 		return errors.New("encryption key must contain 32 bytes")
 	}
@@ -40,6 +43,9 @@ func (s *Store) SetEncryptionKey(key []byte) error {
 }
 
 func (s *Store) getEncryption() cipher.AEAD {
+	if s == nil {
+		return nil
+	}
 	s.cryptoMu.RLock()
 	defer s.cryptoMu.RUnlock()
 	return s.encryption
@@ -77,8 +83,14 @@ func decryptLink(aead cipher.AEAD, sc model.Scope, encrypted []byte) (string, er
 }
 
 func validGroupLink(link string) bool {
+	if len(link) == 0 || len(link) > 2048 || strings.ContainsAny(link, " \t\r\n") {
+		return false
+	}
 	u, err := url.Parse(link)
-	return err == nil && len(link) <= 2048 && u.Scheme == "https" && u.User == nil && u.Port() == "" && (u.Hostname() == "t.me" || u.Hostname() == "telegram.me") && strings.Trim(u.Path, "/") != ""
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	return (u.Host == "t.me" || u.Host == "telegram.me") && strings.Trim(u.Path, "/") != ""
 }
 
 func (t *Tx) authorizeLink(ctx context.Context, sc model.Scope, actor int64) (int64, error) {
@@ -87,6 +99,9 @@ func (t *Tx) authorizeLink(ctx context.Context, sc model.Scope, actor int64) (in
 	}
 	var revision int64
 	if err := t.conn.QueryRow(ctx, "SELECT current_revision FROM runtime.group_policy_heads WHERE bot_id=$1 AND chat_id=$2 FOR UPDATE", sc.BotID, sc.ChatID).Scan(&revision); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, ErrNotFound
+		}
 		return 0, err
 	}
 	p, err := loadPolicy(ctx, t.conn, sc)
@@ -170,13 +185,43 @@ func (s *Store) DeleteGroupLink(ctx context.Context, sc model.Scope, actor int64
 	})
 }
 
+func (s *Store) ActiveGroupLink(ctx context.Context, sc model.Scope) (string, error) {
+	if s == nil {
+		return "", errors.New("PostgreSQL pool not initialized")
+	}
+	if err := s.validScope(sc); err != nil {
+		return "", err
+	}
+	if s.Pool == nil {
+		return "", errors.New("PostgreSQL pool not initialized")
+	}
+	var encrypted []byte
+	err := s.Pool.QueryRow(ctx, "SELECT encrypted_invite_link FROM engagement.group_links WHERE bot_id=$1 AND chat_id=$2 AND is_primary AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())", sc.BotID, sc.ChatID).Scan(&encrypted)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return decryptLink(s.getEncryption(), sc, encrypted)
+}
+
+func containsSensitiveInviteLink(text string) bool {
+	return strings.Contains(text, "https://t.me/+") || strings.Contains(text, "https://t.me/joinchat/") || strings.Contains(text, "https://telegram.me/+") || strings.Contains(text, "https://telegram.me/joinchat/")
+}
+
 func (t *Tx) hydrateAction(a *Action) error {
 	var p map[string]json.RawMessage
 	if err := json.Unmarshal(a.Payload, &p); err != nil {
 		return err
 	}
-	var encrypted []byte
-	if raw, ok := p["_encrypted_text"]; ok {
+	changed := false
+	for _, pair := range [2][2]string{{"text", "_encrypted_text"}, {"caption", "_encrypted_caption"}} {
+		raw, ok := p[pair[1]]
+		if !ok {
+			continue
+		}
+		var encrypted []byte
 		if err := json.Unmarshal(raw, &encrypted); err != nil {
 			return errors.New("invalid encrypted outbound text")
 		}
@@ -184,8 +229,11 @@ func (t *Tx) hydrateAction(a *Action) error {
 		if err != nil {
 			return err
 		}
-		p["text"], _ = json.Marshal(text)
-		delete(p, "_encrypted_text")
+		p[pair[0]], _ = json.Marshal(text)
+		delete(p, pair[1])
+		changed = true
+	}
+	if changed {
 		a.Payload, _ = json.Marshal(p)
 	}
 	return nil
@@ -196,14 +244,20 @@ func (t *Tx) protectActionText(a *Action) error {
 	if err := json.Unmarshal(a.Payload, &p); err != nil {
 		return err
 	}
-	var text string
-	if raw, ok := p["text"]; ok && json.Unmarshal(raw, &text) == nil && (strings.Contains(text, "https://t.me/+") || strings.Contains(text, "https://t.me/joinchat/") || strings.Contains(text, "https://telegram.me/+") || strings.Contains(text, "https://telegram.me/joinchat/")) {
-		encrypted, err := encryptLink(t.encryption, a.Scope, text)
-		if err != nil {
-			return err
+	changed := false
+	for _, pair := range [2][2]string{{"text", "_encrypted_text"}, {"caption", "_encrypted_caption"}} {
+		var text string
+		if raw, ok := p[pair[0]]; ok && json.Unmarshal(raw, &text) == nil && containsSensitiveInviteLink(text) {
+			encrypted, err := encryptLink(t.encryption, a.Scope, text)
+			if err != nil {
+				return err
+			}
+			p[pair[1]], _ = json.Marshal(encrypted)
+			delete(p, pair[0])
+			changed = true
 		}
-		p["_encrypted_text"], _ = json.Marshal(encrypted)
-		delete(p, "text")
+	}
+	if changed {
 		a.Payload, _ = json.Marshal(p)
 	}
 	return nil

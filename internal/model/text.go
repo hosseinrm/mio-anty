@@ -13,6 +13,9 @@ var fold = cases.Fold() // Fold is explicitly stateless and concurrency-safe.
 func NormalizeText(s string) string {
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 128 {
+			if norm.NFC.IsNormalString(s) {
+				return fold.String(s)
+			}
 			return fold.String(norm.NFC.String(s))
 		}
 	}

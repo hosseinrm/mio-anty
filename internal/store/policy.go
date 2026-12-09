@@ -21,6 +21,15 @@ type queryer interface {
 
 func (s *Store) LoadPolicy(ctx context.Context, sc model.Scope) (model.Policy, error) {
 	var p model.Policy
+	if s == nil {
+		return p, errors.New("PostgreSQL pool not initialized")
+	}
+	if err := s.validScope(sc); err != nil {
+		return p, err
+	}
+	if s.Pool == nil {
+		return p, errors.New("PostgreSQL pool not initialized")
+	}
 	tx, err := s.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return p, err
@@ -139,7 +148,7 @@ func loadPolicy(ctx context.Context, q queryer, sc model.Scope) (model.Policy, e
 		}
 		m := p.Members[id]
 		if m.Role == "" {
-			m.Role = "REGULAR"
+			m.Role = "EXEMPT"
 		}
 		if m.Exemptions == nil {
 			m.Exemptions = map[string]bool{}
@@ -234,12 +243,15 @@ func loadPolicy(ctx context.Context, q queryer, sc model.Scope) (model.Policy, e
 // revision, outbox intent, and attributable audit in the same durable commit.
 func (s *Store) ChangePolicy(ctx context.Context, sc model.Scope, actor int64, eventKey string, fn func(*model.Policy) error) (model.Policy, error) {
 	var result model.Policy
-	if !sc.Valid() || sc.ChatID >= 0 || actor <= 0 || eventKey == "" {
+	if err := s.validScope(sc); err != nil || actor <= 0 || eventKey == "" {
 		return result, errors.New("invalid policy mutation scope")
 	}
 	err := s.InTx(ctx, func(t *Tx) error {
 		var revision int64
 		if err := t.conn.QueryRow(ctx, "SELECT current_revision FROM runtime.group_policy_heads WHERE bot_id=$1 AND chat_id=$2 FOR UPDATE", sc.BotID, sc.ChatID).Scan(&revision); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
 			return err
 		}
 		var receipt int64
@@ -257,6 +269,10 @@ func (s *Store) ChangePolicy(ctx context.Context, sc model.Scope, actor int64, e
 		}
 		oldGroup := old.Locks["GROUP"]
 		oldGroup.Parameters = append(json.RawMessage(nil), oldGroup.Parameters...)
+		if oldGroup.ExpiresAt != nil {
+			exp := *oldGroup.ExpiresAt
+			oldGroup.ExpiresAt = &exp
+		}
 		p := old
 		if err = fn(&p); err != nil {
 			return err
@@ -380,9 +396,9 @@ func (t *Tx) persistPolicy(ctx context.Context, p model.Policy, actor int64) err
 		if err = t.UpsertUser(ctx, model.User{ID: uid}); err != nil {
 			return err
 		}
-		if m.Role == "MODERATOR" || m.Role == "VIP" {
+		if m.Role == "MODERATOR" || m.Role == "VIP" || m.Role == "EXEMPT" {
 			roleUsers = append(roleUsers, uid)
-			if m.ExpiresAt != nil {
+			if (m.Role == "MODERATOR" || m.Role == "VIP") && m.ExpiresAt != nil {
 				payload, _ := json.Marshal(map[string]any{"user_id": uid, "role": m.Role, "expires_at": m.ExpiresAt})
 				if err = t.PutJob(ctx, Job{Scope: p.Scope, Type: "EXPIRE_ROLE", Payload: payload, RunAt: *m.ExpiresAt, IdempotencyKey: fmt.Sprintf("role-expiry:%d:%d:%d:%s", p.BotID, p.ChatID, uid, m.ExpiresAt.UTC().Format(time.RFC3339Nano))}); err != nil {
 					return err
@@ -403,7 +419,7 @@ func (t *Tx) persistPolicy(ctx context.Context, p model.Policy, actor int64) err
 					return err
 				}
 			}
-		} else if m.Role != "" && m.Role != "REGULAR" && m.Role != "EXEMPT" {
+		} else if m.Role != "" && m.Role != "REGULAR" {
 			return fmt.Errorf("invalid role %q", m.Role)
 		}
 	}
@@ -457,6 +473,15 @@ func expiryValue(values map[string]time.Time, key string) any {
 	return nil
 }
 func (s *Store) MarkPolicyPublished(ctx context.Context, sc model.Scope, revision int64) error {
+	if s == nil {
+		return errors.New("PostgreSQL pool not initialized")
+	}
+	if err := s.validScope(sc); err != nil || revision < 1 {
+		return errors.New("invalid policy publication scope")
+	}
+	if s.Pool == nil {
+		return errors.New("PostgreSQL pool not initialized")
+	}
 	_, err := s.Pool.Exec(ctx, "UPDATE runtime.policy_outbox SET status=CASE WHEN revision=$3 THEN 'PUBLISHED' ELSE 'SUPERSEDED' END,published_at=now(),last_error_code=NULL WHERE bot_id=$1 AND chat_id=$2 AND revision<=$3 AND status='PENDING'", sc.BotID, sc.ChatID, revision)
 	return err
 }

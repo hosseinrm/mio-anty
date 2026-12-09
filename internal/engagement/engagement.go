@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"groupmanager/internal/checker"
 	"groupmanager/internal/model"
@@ -40,12 +41,19 @@ type Answer struct {
 	Responses []Response `json:"responses"`
 	Cooldown  int        `json:"cooldown_seconds"`
 }
+type LinkResolver interface {
+	ActiveGroupLink(ctx context.Context, sc model.Scope) (string, error)
+}
 type Service struct {
 	Redis *redisstate.Client
+	Links LinkResolver
 	Now   func() time.Time
 }
 
 func (s *Service) Build(ctx context.Context, u telegram.Update, m model.Message, snap *checker.Snapshot) ([]store.Action, error) {
+	if s == nil || snap == nil {
+		return nil, nil
+	}
 	var out []store.Action
 	wire := u.EffectiveMessage()
 	if wire == nil {
@@ -62,11 +70,23 @@ func (s *Service) Build(ctx context.Context, u telegram.Update, m model.Message,
 		}
 	}
 	if welcome.Enabled {
+		groupLink := ""
+		resolvedLink := false
 		for _, member := range m.NewMembers {
 			if member.IsBot {
 				continue
 			}
-			text := RenderWelcome(welcome.Text, member, wire.Chat.Title, snap, now)
+			if !resolvedLink && s.Links != nil && strings.Contains(welcome.Text, "!grouplink") {
+				resolvedLink = true
+				link, err := s.Links.ActiveGroupLink(ctx, m.Scope)
+				if err != nil && !errors.Is(err, store.ErrNotFound) && !errors.Is(err, store.ErrEncryptionUnavailable) {
+					return nil, err
+				}
+				if err == nil {
+					groupLink = link
+				}
+			}
+			text := RenderWelcomeWithLink(welcome.Text, member, wire.Chat.Title, groupLink, snap, now)
 			payload := map[string]any{"chat_id": m.ChatID, "_delete_after_seconds": welcome.DeleteAfter}
 			method := "sendMessage"
 			if welcome.FileID != "" && validMedia(welcome.Method, welcome.Field, welcome.FileID) {
@@ -115,6 +135,9 @@ func (s *Service) Build(ctx context.Context, u telegram.Update, m model.Message,
 		if cooldown < 1 {
 			cooldown = 5
 		}
+		if s.Redis == nil {
+			return nil, errors.New("engagement cooldown store unavailable")
+		}
 		eligible, e := s.Redis.CooldownFor(ctx, m.Scope, a.ID, m.UpdateID, time.Duration(cooldown)*time.Second)
 		if e != nil {
 			return nil, e
@@ -156,6 +179,9 @@ func validMedia(method, field, id string) bool {
 	return map[string]string{"sendPhoto": "photo", "sendVideo": "video", "sendAnimation": "animation", "sendAudio": "audio", "sendVoice": "voice", "sendDocument": "document", "sendSticker": "sticker", "sendVideoNote": "video_note"}[method] == field
 }
 func RenderWelcome(template string, u model.User, title string, snap *checker.Snapshot, now time.Time) string {
+	return RenderWelcomeWithLink(template, u, title, "", snap, now)
+}
+func RenderWelcomeWithLink(template string, u model.User, title, groupLink string, snap *checker.Snapshot, now time.Time) string {
 	if template == "" {
 		template = "Welcome !mention"
 	}
@@ -163,16 +189,12 @@ func RenderWelcome(template string, u model.User, title string, snap *checker.Sn
 		Text string `json:"text"`
 	}
 	_ = json.Unmarshal(snap.Option("RULES"), &rules)
-	var link struct {
-		Text string `json:"text"`
-	}
-	_ = json.Unmarshal(snap.Option("GROUP_LINK"), &link)
 	name := u.FirstName
 	if name == "" {
 		name = strconv.FormatInt(u.ID, 10)
 	}
 	mention := fmt.Sprintf(`<a href="tg://user?id=%d">%s</a>`, u.ID, html.EscapeString(name))
-	r := strings.NewReplacer("!mention", mention, "!firstname", html.EscapeString(u.FirstName), "!lastname", html.EscapeString(u.LastName), "!username", html.EscapeString(u.Username), "!userid", strconv.FormatInt(u.ID, 10), "!grouplink", html.EscapeString(link.Text), "!grouprules", html.EscapeString(rules.Text), "!groupname", html.EscapeString(title), "!date", now.Format("2006-01-02"), "!time", now.Format("15:04:05"), "!emoji", "👋")
+	r := strings.NewReplacer("!mention", mention, "!firstname", html.EscapeString(u.FirstName), "!lastname", html.EscapeString(u.LastName), "!username", html.EscapeString(u.Username), "!userid", strconv.FormatInt(u.ID, 10), "!grouplink", html.EscapeString(groupLink), "!grouprules", html.EscapeString(rules.Text), "!groupname", html.EscapeString(title), "!date", now.Format("2006-01-02"), "!time", now.Format("15:04:05"), "!emoji", "👋")
 	result := r.Replace(html.EscapeString(template))
 	if strings.Contains(template, "!emoji") {
 		emojis := []string{"👋", "🌟", "😊", "🎉"}

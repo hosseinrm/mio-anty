@@ -17,6 +17,7 @@ import (
 type Result struct {
 	Status          string
 	ErrorCode       string
+	TelegramCode    int
 	RetryAfter      time.Duration
 	StickerFileID   string
 	StickerUniqueID string
@@ -35,6 +36,9 @@ func New(token, base string) *Client {
 var methods = map[string]bool{"createNewStickerSet": true, "addStickerToSet": true, "deleteStickerFromSet": true, "deleteStickerSet": true, "getStickerSet": true, "uploadStickerFile": true, "getFile": true, "getMe": true, "getChat": true, "getChatMember": true, "getChatAdministrators": true, "getUserProfilePhotos": true, "deleteMessage": true, "deleteMessages": true, "banChatMember": true, "unbanChatMember": true, "restrictChatMember": true, "setChatPermissions": true, "sendMessage": true, "sendPhoto": true, "sendVideo": true, "sendAnimation": true, "sendAudio": true, "sendVoice": true, "sendDocument": true, "sendSticker": true, "sendVideoNote": true, "pinChatMessage": true, "unpinChatMessage": true, "createChatInviteLink": true, "setWebhook": true, "getWebhookInfo": true, "answerCallbackQuery": true, "editMessageText": true, "setChatPhoto": true}
 
 func (c *Client) Call(ctx context.Context, method string, payload any) Result {
+	if c == nil || c.http == nil {
+		return Result{Status: "RETRY", ErrorCode: "telegram_unconfigured", RetryAfter: time.Second}
+	}
 	if method == "sendPhoto" {
 		b, e := json.Marshal(payload)
 		if e == nil {
@@ -53,6 +57,9 @@ func (c *Client) Call(ctx context.Context, method string, payload any) Result {
 	return c.callJSON(ctx, method, payload)
 }
 func (c *Client) callJSON(ctx context.Context, method string, payload any) Result {
+	if c == nil || c.http == nil {
+		return Result{Status: "RETRY", ErrorCode: "telegram_unconfigured", RetryAfter: time.Second}
+	}
 	if !methods[method] {
 		return Result{Status: "PERMANENT", ErrorCode: "unsupported_method"}
 	}
@@ -67,7 +74,26 @@ func (c *Client) callJSON(ctx context.Context, method string, payload any) Resul
 	req.Header.Set("Content-Type", "application/json")
 	return c.execute(req)
 }
+func clampRetryAfterSeconds(seconds int) time.Duration {
+	if seconds < 1 {
+		seconds = 1
+	}
+	if seconds > 86400 {
+		seconds = 86400
+	}
+	return time.Duration(seconds) * time.Second
+}
+func parseRetryAfterHeader(v string) time.Duration {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil {
+		return time.Second
+	}
+	return clampRetryAfterSeconds(n)
+}
 func (c *Client) execute(req *http.Request) Result {
+	if c == nil || c.http == nil {
+		return Result{Status: "RETRY", ErrorCode: "telegram_unconfigured", RetryAfter: time.Second}
+	}
 	resp, e := c.http.Do(req)
 	if e != nil {
 		return Result{Status: "UNKNOWN", ErrorCode: "transport_ambiguous"}
@@ -86,7 +112,13 @@ func (c *Client) execute(req *http.Request) Result {
 		} `json:"parameters"`
 	}
 	if e = json.Unmarshal(b, &envelope); e != nil {
-		return Result{Status: "UNKNOWN", ErrorCode: "response_invalid"}
+		if resp.StatusCode == http.StatusTooManyRequests {
+			return Result{Status: "RETRY", ErrorCode: "rate_limited", TelegramCode: http.StatusTooManyRequests, RetryAfter: parseRetryAfterHeader(resp.Header.Get("Retry-After"))}
+		}
+		if resp.StatusCode >= 500 {
+			return Result{Status: "UNKNOWN", ErrorCode: "server_ambiguous", TelegramCode: resp.StatusCode}
+		}
+		return Result{Status: "UNKNOWN", ErrorCode: "response_invalid", TelegramCode: resp.StatusCode}
 	}
 	if envelope.OK && resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		if !confirmedResult(path.Base(req.URL.Path), envelope.Result) {
@@ -94,22 +126,28 @@ func (c *Client) execute(req *http.Request) Result {
 		}
 		return Result{Status: "SUCCEEDED", Data: envelope.Result}
 	}
+	code := envelope.Error
+	if code == 0 && resp.StatusCode >= 400 {
+		code = resp.StatusCode
+	}
 	if envelope.Error == 429 || resp.StatusCode == 429 {
-		delay := envelope.Parameters.RetryAfter
-		if delay < 1 {
-			delay = 1
+		delay := clampRetryAfterSeconds(envelope.Parameters.RetryAfter)
+		if envelope.Parameters.RetryAfter < 1 {
+			if header := strings.TrimSpace(resp.Header.Get("Retry-After")); header != "" {
+				delay = parseRetryAfterHeader(header)
+			}
 		}
-		if delay > 86400 {
-			delay = 86400
-		}
-		return Result{Status: "RETRY", ErrorCode: "rate_limited", RetryAfter: time.Duration(delay) * time.Second}
+		return Result{Status: "RETRY", ErrorCode: "rate_limited", TelegramCode: 429, RetryAfter: delay}
 	}
 	if resp.StatusCode >= 500 || envelope.Error >= 500 {
-		return Result{Status: "UNKNOWN", ErrorCode: "server_ambiguous"}
+		return Result{Status: "UNKNOWN", ErrorCode: "server_ambiguous", TelegramCode: code}
 	}
-	return Result{Status: "PERMANENT", ErrorCode: "telegram_" + strconv.Itoa(envelope.Error)}
+	return Result{Status: "PERMANENT", ErrorCode: "telegram_" + strconv.Itoa(code), TelegramCode: code}
 }
 func (c *Client) Get(ctx context.Context, method string, payload, out any) error {
+	if c == nil || c.http == nil {
+		return errors.New("telegram_unconfigured")
+	}
 	r := c.Call(ctx, method, payload)
 	if r.Status != "SUCCEEDED" {
 		return errors.New(r.ErrorCode)
@@ -119,13 +157,18 @@ func (c *Client) Get(ctx context.Context, method string, payload, out any) error
 	}
 	return nil
 }
-func (c *Client) Close() { c.http.CloseIdleConnections() }
+func (c *Client) Close() {
+	if c != nil && c.http != nil {
+		c.http.CloseIdleConnections()
+	}
+}
 func Capabilities(m MemberStatus) map[string]bool {
 	return map[string]bool{"DELETE_MESSAGES": m.CanDelete, "RESTRICT_MEMBERS": m.CanRestrict, "INVITE_USERS": m.CanInvite, "PIN_MESSAGES": m.CanPin, "CHANGE_INFO": m.CanChange, "PROMOTE_MEMBERS": m.CanPromote, "MANAGE_CHAT": m.Status == "administrator" || m.Status == "creator"}
 }
 
 func confirmedResult(method string, b json.RawMessage) bool {
-	if len(b) == 0 || bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+	trimmed := bytes.TrimSpace(b)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return false
 	}
 	switch method {
@@ -133,19 +176,19 @@ func confirmedResult(method string, b json.RawMessage) bool {
 		var m struct {
 			ID int64 `json:"message_id"`
 		}
-		return json.Unmarshal(b, &m) == nil && m.ID > 0
+		return json.Unmarshal(trimmed, &m) == nil && m.ID > 0
 	case "createChatInviteLink":
 		var link struct {
 			URL string `json:"invite_link"`
 		}
-		return json.Unmarshal(b, &link) == nil && strings.HasPrefix(link.URL, "https://t.me/")
+		return json.Unmarshal(trimmed, &link) == nil && (strings.HasPrefix(link.URL, "https://t.me/") || strings.HasPrefix(link.URL, "https://telegram.me/"))
 	case "getMe", "getChat", "getChatMember", "getUserProfilePhotos", "getFile", "getStickerSet", "uploadStickerFile", "getWebhookInfo":
-		return len(b) > 1 && b[0] == '{'
+		return len(trimmed) > 1 && trimmed[0] == '{'
 	case "getChatAdministrators":
-		return len(b) > 1 && b[0] == '['
+		return len(trimmed) > 1 && trimmed[0] == '['
 	case "editMessageText":
-		return bytes.Equal(b, []byte("true")) || (len(b) > 1 && b[0] == '{')
+		return bytes.Equal(trimmed, []byte("true")) || (len(trimmed) > 1 && trimmed[0] == '{')
 	default:
-		return bytes.Equal(bytes.TrimSpace(b), []byte("true"))
+		return bytes.Equal(trimmed, []byte("true"))
 	}
 }

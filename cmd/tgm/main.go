@@ -156,7 +156,7 @@ func run() error {
 		return e
 	}
 	command := &commands.Engine{Store: db, Redis: redis, Snapshots: registry, Telegram: api, BotID: c.BotID, Activate: manager.Refresh, Logger: logger, Metrics: metrics}
-	runtime := &app.Runtime{Store: db, Snapshots: registry, Checker: &checker.Engine{Provider: registry, Counters: redis}, Policies: manager, Telegram: api, Engagement: &engagement.Service{Redis: redis}, Logger: logger, Metrics: metrics, BotID: c.BotID, Workers: c.Workers, Commands: func(ctx context.Context, u telegram.Update) (bool, []store.Action, []store.Job, error) {
+	runtime := &app.Runtime{Store: db, Snapshots: registry, Checker: &checker.Engine{Provider: registry, Counters: redis}, Policies: manager, Telegram: api, Engagement: &engagement.Service{Redis: redis, Links: db}, Logger: logger, Metrics: metrics, BotID: c.BotID, Workers: c.Workers, Commands: func(ctx context.Context, u telegram.Update) (bool, []store.Action, []store.Job, error) {
 		v, e := command.Handle(ctx, u)
 		return v.Handled, v.Actions, v.Jobs, e
 	}}
@@ -197,30 +197,32 @@ func run() error {
 	serverDone := make(chan error, 1)
 	go func() { serverDone <- server.ListenAndServe() }()
 	telemetry.Event(ctx, logger, slog.LevelInfo, "application.started", "", slog.Int64("bot_id", c.BotID))
+	var serveErr error
 	select {
 	case e = <-serverDone:
 		if !errors.Is(e, http.ErrServerClosed) {
-			wcancel()
-			return e
+			serveErr = e
 		}
 	case <-ctx.Done():
 	}
 	shutdown, done := context.WithTimeout(context.Background(), c.ShutdownTimeout)
 	defer done()
-	e = server.Shutdown(shutdown)
+	if serveErr == nil {
+		serveErr = server.Shutdown(shutdown)
+	}
 	wcancel()
 	select {
 	case <-workerDone:
 	case <-shutdown.Done():
-		return shutdown.Err()
+		return errors.Join(serveErr, shutdown.Err())
 	}
 	select {
 	case <-policyDone:
 	case <-shutdown.Done():
-		return shutdown.Err()
+		return errors.Join(serveErr, shutdown.Err())
 	}
 	telemetry.Event(context.Background(), logger, slog.LevelInfo, "application.stopped", "")
-	return e
+	return serveErr
 }
 
 // Keep no credentials, unrestricted payloads, or raw dependency errors in logs.

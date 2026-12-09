@@ -154,9 +154,28 @@ func Compile(p model.Policy) (*Snapshot, error) {
 	}
 	return out, nil
 }
-func (s *Snapshot) Scope() model.Scope   { return s.policy.Scope }
-func (s *Snapshot) Revision() int64      { return s.policy.Revision }
-func (s *Snapshot) Policy() model.Policy { p, _ := clone(s.policy); return p }
+func (s *Snapshot) Scope() model.Scope {
+	if s == nil {
+		return model.Scope{}
+	}
+	return s.policy.Scope
+}
+func (s *Snapshot) Revision() int64 {
+	if s == nil {
+		return 0
+	}
+	return s.policy.Revision
+}
+func (s *Snapshot) Policy() model.Policy {
+	if s == nil {
+		return model.Policy{}
+	}
+	p, _ := clone(s.policy)
+	return p
+}
+func (s *Snapshot) HasFilters() bool {
+	return s != nil && s.matcher != nil && len(s.matcher.patterns) > 0
+}
 
 // Registry uses one atomic pointer per group; neither reader locks nor policy
 // compilation can delay unrelated evaluations. Revision CAS prevents downgrade.
@@ -164,7 +183,7 @@ type Registry struct{ groups sync.Map }
 
 func NewRegistry() *Registry { return &Registry{} }
 func (r *Registry) Activate(s *Snapshot) bool {
-	if s == nil {
+	if r == nil || s == nil {
 		return false
 	}
 	v, _ := r.groups.LoadOrStore(s.Scope(), &atomic.Pointer[Snapshot]{})
@@ -180,6 +199,9 @@ func (r *Registry) Activate(s *Snapshot) bool {
 	}
 }
 func (r *Registry) Pin(botID, chatID int64) (*Snapshot, bool) {
+	if r == nil {
+		return nil, false
+	}
 	v, ok := r.groups.Load(model.Scope{BotID: botID, ChatID: chatID})
 	if !ok {
 		return nil, false
@@ -187,7 +209,36 @@ func (r *Registry) Pin(botID, chatID int64) (*Snapshot, bool) {
 	s := v.(*atomic.Pointer[Snapshot]).Load()
 	return s, s != nil
 }
+
+// Evict clears the active snapshot pointer for a deactivated group without
+// affecting any immutable Snapshot already pinned by in-flight evaluations.
+func (r *Registry) Evict(sc model.Scope) bool {
+	if r == nil {
+		return false
+	}
+	v, ok := r.groups.Load(sc)
+	if !ok {
+		return false
+	}
+	return v.(*atomic.Pointer[Snapshot]).Swap(nil) != nil
+}
+func (r *Registry) Scopes() []model.Scope {
+	if r == nil {
+		return nil
+	}
+	var out []model.Scope
+	r.groups.Range(func(k, v any) bool {
+		if v.(*atomic.Pointer[Snapshot]).Load() != nil {
+			out = append(out, k.(model.Scope))
+		}
+		return true
+	})
+	return out
+}
 func (r *Registry) Len() int {
+	if r == nil {
+		return 0
+	}
 	n := 0
 	r.groups.Range(func(_, v any) bool {
 		if v.(*atomic.Pointer[Snapshot]).Load() != nil {
@@ -220,11 +271,14 @@ func (s *Snapshot) permissions(userID int64, now time.Time) Permissions {
 	return Permissions{Role: role, Member: m, Now: now}
 }
 func (p Permissions) Bypasses(code string) bool {
+	return p.BypassesMode(code, false)
+}
+func (p Permissions) BypassesMode(code string, strict bool) bool {
 	if (p.Member.Restrictions[code] && unexpired(p.Member.RestrictionExpires, code, p.Now)) || (p.Member.Restrictions["*"] && unexpired(p.Member.RestrictionExpires, "*", p.Now)) {
 		return false
 	}
 	if p.Role == "VIP" {
-		return true
+		return !strict
 	}
 	if code == "LIMIT" {
 		return p.Role == "EXEMPT" || (p.Member.Exemptions["MESSAGE_LIMIT"] && unexpired(p.Member.ExemptionExpires, "MESSAGE_LIMIT", p.Now))

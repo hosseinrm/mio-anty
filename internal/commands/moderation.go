@@ -51,7 +51,7 @@ func (e *Engine) moderationCommand(ctx context.Context, k commandContext) (Resul
 		}
 		return e.reply(k, strings.Join(lines, "\n")), nil
 	}
-	if name == "ban+" && (k.actor != p.OwnerID || k.m.Reply == nil) {
+	if name == "ban+" && (k.actor != p.OwnerID || k.m.Reply == nil || k.m.Reply.From == nil || k.m.Reply.Chat.ID != k.scope.ChatID || k.m.Reply.ID <= 0) {
 		return e.reply(k, "Ban+ requires the verified Owner and a replied-to user message."), nil
 	}
 	target, args, err := e.target(ctx, k)
@@ -61,7 +61,7 @@ func (e *Engine) moderationCommand(ctx context.Context, k commandContext) (Resul
 	if target.ID == p.OwnerID {
 		return e.reply(k, "The verified Owner is protected."), nil
 	}
-	if k.actor != p.OwnerID && p.Members[target.ID].Role == "MODERATOR" {
+	if k.actor != p.OwnerID && effectiveRole(p.Members[target.ID], time.Now().UTC()) == "MODERATOR" {
 		return e.reply(k, "A Moderator cannot moderate another Moderator."), nil
 	}
 	kind := map[string]string{"ban": "BAN", "ban+": "BAN", "unban": "UNBAN", "mute": "MUTE", "silent": "SILENCE", "unmute": "UNMUTE", "unsilent": "UNSILENT", "kick": "KICK", "unkick": "UNBAN", "warn": "WARN", "remwarn": "REMWARN", "remwarns": "REMWARNS"}[name]
@@ -98,6 +98,9 @@ func (e *Engine) moderationCommand(ctx context.Context, k commandContext) (Resul
 	return e.reply(k, "Moderation request durably queued. Telegram confirmation is pending."), nil
 }
 func (e *Engine) groupPermissions(ctx context.Context, k commandContext) (map[string]bool, error) {
+	if e.Telegram == nil {
+		return nil, fmt.Errorf("Telegram group permissions unavailable")
+	}
 	var chat telegram.Chat
 	if err := e.Telegram.Get(ctx, "getChat", map[string]any{"chat_id": k.scope.ChatID}, &chat); err != nil {
 		return nil, fmt.Errorf("Telegram group permissions unavailable")
@@ -202,18 +205,33 @@ func (e *Engine) clean(ctx context.Context, k commandContext) (Result, error) {
 			putOption(p, "AUTO_ANSWERS", []autoAnswer{})
 		case "nicknames":
 			putOption(p, "NICKNAMES", map[string]string{})
-		case "modlist", "viplist", "exemptlist":
-			role := map[string]string{"modlist": "MODERATOR", "viplist": "VIP", "exemptlist": "EXEMPT"}[list]
+		case "modlist":
 			for uid, m := range p.Members {
-				if m.Role == role || role == "EXEMPT" && hasExemptions(m) {
+				if m.Role == "MODERATOR" {
 					m.Role = "REGULAR"
 					m.ExpiresAt = nil
-					if role == "MODERATOR" {
-						m.Permissions = nil
+					m.Permissions = nil
+					m.PermissionExpires = nil
+					p.Members[uid] = m
+				}
+			}
+		case "viplist":
+			for uid, m := range p.Members {
+				if m.Role == "VIP" {
+					m.Role = "REGULAR"
+					m.ExpiresAt = nil
+					p.Members[uid] = m
+				}
+			}
+		case "exemptlist":
+			for uid, m := range p.Members {
+				if m.Role == "EXEMPT" || hasExemptions(m) || len(m.ExemptionExpires) > 0 {
+					if m.Role == "EXEMPT" {
+						m.Role = "REGULAR"
+						m.ExpiresAt = nil
 					}
-					if role == "EXEMPT" {
-						m.Exemptions = nil
-					}
+					m.Exemptions = nil
+					m.ExemptionExpires = nil
 					p.Members[uid] = m
 				}
 			}
@@ -246,7 +264,7 @@ func (e *Engine) stats(ctx context.Context, k commandContext) (Result, error) {
 	}
 	user := int64(0)
 	if k.c.Name == "userstats" {
-		if k.m.Reply == nil || k.m.Reply.From == nil {
+		if k.m.Reply == nil || k.m.Reply.From == nil || k.m.Reply.From.ID <= 0 {
 			return e.reply(k, "Reply to a user message for seven-day UserStats."), nil
 		}
 		user = k.m.Reply.From.ID
@@ -304,7 +322,7 @@ func (e *Engine) telegramUtility(ctx context.Context, k commandContext) (Result,
 		if !p.Capabilities["PIN_MESSAGES"] {
 			return e.reply(k, "Bot lacks pin-messages capability."), nil
 		}
-		if k.m.Reply == nil || k.m.Reply.Chat.ID != k.scope.ChatID {
+		if k.m.Reply == nil || k.m.Reply.Chat.ID != k.scope.ChatID || k.m.Reply.ID <= 0 {
 			return e.reply(k, "Reply inside the selected group to the message to pin or unpin."), nil
 		}
 		method := "pinChatMessage"

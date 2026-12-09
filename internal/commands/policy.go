@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -48,6 +49,9 @@ func (e *Engine) policyCommand(ctx context.Context, k commandContext) (Result, e
 			return e.deniedOrError(ctx, k, err)
 		}
 		if k.c.Name == "lock" {
+			if e.Telegram == nil {
+				return e.reply(k, "Telegram did not return prior group permissions; group lock rejected."), nil
+			}
 			var chat telegram.Chat
 			if err := e.Telegram.Get(ctx, "getChat", map[string]any{"chat_id": k.scope.ChatID}, &chat); err != nil {
 				return Result{}, err
@@ -158,6 +162,7 @@ func (e *Engine) policyCommand(ctx context.Context, k commandContext) (Result, e
 			if enabled && !d.Supported {
 				return input(d.Reason)
 			}
+			wasEnabled := p.Locks[d.Code].Enabled
 			l := p.Locks[d.Code]
 			l.Enabled = enabled
 			l.Action = "DELETE"
@@ -184,17 +189,8 @@ func (e *Engine) policyCommand(ctx context.Context, k commandContext) (Result, e
 				l.ExpiresAt = &at
 			}
 			if d.Code == "GROUP" {
-				if enabled {
-					if len(l.Parameters) == 0 {
-						l.Parameters, _ = json.Marshal(map[string]json.RawMessage{"previous_permissions": previous})
-					}
-				} else {
-					var saved struct {
-						Previous json.RawMessage `json:"previous_permissions"`
-					}
-					if json.Unmarshal(l.Parameters, &saved) != nil || len(saved.Previous) == 0 {
-						return input("No saved Telegram group permission state is available.")
-					}
+				if err := updateGroupLockParameters(&l, enabled, wasEnabled, previous); err != nil {
+					return err
 				}
 			}
 			if d.Code == "EMOJI" && !enabled {
@@ -218,6 +214,31 @@ func (e *Engine) policyCommand(ctx context.Context, k commandContext) (Result, e
 
 	return result, nil
 }
+func hasSavedGroupPermissions(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var saved struct {
+		Previous json.RawMessage `json:"previous_permissions"`
+	}
+	if json.Unmarshal(raw, &saved) != nil {
+		return false
+	}
+	trimmed := bytes.TrimSpace(saved.Previous)
+	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
+}
+func updateGroupLockParameters(l *model.Lock, enabled, wasEnabled bool, previous json.RawMessage) error {
+	if enabled {
+		if !wasEnabled || !hasSavedGroupPermissions(l.Parameters) {
+			l.Parameters, _ = json.Marshal(map[string]json.RawMessage{"previous_permissions": previous})
+		}
+		return nil
+	}
+	if !hasSavedGroupPermissions(l.Parameters) {
+		return input("No saved Telegram group permission state is available.")
+	}
+	return nil
+}
 func (e *Engine) filterCommand(ctx context.Context, k commandContext) (Result, error) {
 	if k.c.Name == "filterlist" {
 		p, err := e.read(ctx, k, "MANAGE_FILTERS")
@@ -236,6 +257,9 @@ func (e *Engine) filterCommand(ctx context.Context, k commandContext) (Result, e
 		if _, err := e.read(ctx, k, "MANAGE_FILTERS"); err != nil {
 			return e.deniedOrError(ctx, k, err)
 		}
+		if e.Redis == nil {
+			return e.reply(k, "Filter sessions are temporarily unavailable."), nil
+		}
 		chat := k.m.Chat.ID
 		if k.c.Name == "panel pv" {
 			chat = k.actor
@@ -244,9 +268,7 @@ func (e *Engine) filterCommand(ctx context.Context, k commandContext) (Result, e
 		if err != nil {
 			return Result{}, err
 		}
-		dest := k
 		k.m = &telegram.Message{Chat: telegram.Chat{ID: chat}}
-		_ = dest
 		return e.replyMarkup(k, "Send one filter term per message. Finish ends this session; it also expires after 15 minutes.", keyboard([]button{{"Finish", callbackData(s, "finish")}})), nil
 	}
 	return e.change(ctx, k, "MANAGE_FILTERS", func(p *model.Policy) error { return mutateFilter(p, k.c.Name, k.c.RawArgs) })

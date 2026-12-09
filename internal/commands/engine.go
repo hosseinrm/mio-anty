@@ -67,6 +67,9 @@ func telegramTextChunks(text string, limit int) []string {
 	if text == "" {
 		return []string{"No text is available."}
 	}
+	if limit < 2 {
+		limit = 3500
+	}
 	chunks := []string{}
 	start, units := 0, 0
 	for index, r := range text {
@@ -88,6 +91,9 @@ func (e *Engine) replyMarkup(k commandContext, text string, markup any) Result {
 	return Result{Handled: true, Actions: []store.Action{e.action(k, "sendMessage", map[string]any{"chat_id": k.m.Chat.ID, "text": text, "reply_markup": markup}, false, "reply")}}
 }
 func (e *Engine) Handle(ctx context.Context, u telegram.Update) (Result, error) {
+	if e == nil || e.BotID <= 0 {
+		return Result{}, nil
+	}
 	m := u.EffectiveMessage()
 	if m == nil {
 		return Result{}, nil
@@ -118,7 +124,14 @@ func (e *Engine) Handle(ctx context.Context, u telegram.Update) (Result, error) 
 		if len(c.Args) != 0 || (m.Reply != nil && m.Reply.From != nil && m.Reply.From.ID != actor) {
 			return e.reply(k, "DelASL deletes your own ASL only; omit arguments and replies to other users."), nil
 		}
-		if err := e.Store.UpsertUser(ctx, model.User{ID: actor}); err != nil {
+		if e.Store == nil {
+			return Result{}, errors.New("command store unavailable")
+		}
+		user := model.User{ID: actor}
+		if m.From != nil && m.From.ID == actor {
+			user = *m.From
+		}
+		if err := e.Store.UpsertUser(ctx, user); err != nil {
 			return Result{}, err
 		}
 		count, err := e.Store.DeleteOwnASL(ctx, e.BotID, actor)
@@ -130,16 +143,13 @@ func (e *Engine) Handle(ctx context.Context, u telegram.Update) (Result, error) 
 		}
 		return e.reply(k, fmt.Sprintf("Deleted %d of your saved ASL attributes across this bot's groups and global profile.", count)), nil
 	}
-	if m.Chat.Type == "private" {
-		if c.Name == "/start" {
-			return e.menu(ctx, k)
-		}
-		if group, err := strconv.ParseInt(strings.TrimSpace(m.Text), 10, 64); err == nil && group < 0 {
-			return e.register(ctx, k, group)
-		}
+	if m.Chat.Type == "private" && c.Name == "/start" {
+		return e.menu(ctx, k)
 	}
+	hasInputSession := false
 	if e.Redis != nil {
 		if session, err := e.Redis.GetSession(ctx, e.BotID, actor, m.Chat.ID); err == nil && inputSession(session.Kind) {
+			hasInputSession = true
 			if strings.EqualFold(strings.TrimSpace(m.Text), "finish") {
 				if err := e.Redis.EndSession(ctx, session); err != nil {
 					return Result{}, err
@@ -149,6 +159,9 @@ func (e *Engine) Handle(ctx context.Context, u telegram.Update) (Result, error) 
 			}
 			return e.sessionInput(ctx, k, session)
 		}
+	}
+	if group, ok := shouldRegisterPrivateGroup(m.Chat.Type, m.Text, hasInputSession); ok {
+		return e.register(ctx, k, group)
 	}
 	if !known {
 		if e.Redis != nil {
@@ -180,7 +193,20 @@ func (e *Engine) Handle(ctx context.Context, u telegram.Update) (Result, error) 
 	}
 	return e.dispatch(ctx, k)
 }
+func shouldRegisterPrivateGroup(chatType, text string, hasInputSession bool) (int64, bool) {
+	if chatType != "private" || hasInputSession {
+		return 0, false
+	}
+	group, err := strconv.ParseInt(strings.TrimSpace(text), 10, 64)
+	if err != nil || group >= 0 {
+		return 0, false
+	}
+	return group, true
+}
 func authorized(p model.Policy, actor int64, permission string) bool {
+	return authorizedAt(p, actor, permission, time.Now().UTC())
+}
+func authorizedAt(p model.Policy, actor int64, permission string, now time.Time) bool {
 	if p.Seal() != nil {
 		return false
 	}
@@ -188,7 +214,6 @@ func authorized(p model.Policy, actor int64, permission string) bool {
 	if err != nil {
 		return false
 	}
-	now := time.Now().UTC()
 	// SRS 5.4 explicitly grants VIP the documented entertainment utilities.
 	if permission == "USE_ENTERTAINMENT" && s.Role(p.Scope, actor, now) == "VIP" {
 		return true
@@ -196,6 +221,9 @@ func authorized(p model.Policy, actor int64, permission string) bool {
 	return s.Authorize(p.Scope, actor, permission, now)
 }
 func (e *Engine) read(ctx context.Context, k commandContext, permission string) (model.Policy, error) {
+	if e.Store == nil {
+		return model.Policy{}, errors.New("command store unavailable")
+	}
 	p, err := e.Store.LoadPolicy(ctx, k.scope)
 	if err != nil {
 		return p, err
@@ -206,6 +234,9 @@ func (e *Engine) read(ctx context.Context, k commandContext, permission string) 
 	return p, nil
 }
 func (e *Engine) change(ctx context.Context, k commandContext, permission string, fn func(*model.Policy) error) (Result, error) {
+	if e.Store == nil {
+		return Result{}, errors.New("command store unavailable")
+	}
 	actor := model.User{ID: k.actor}
 	if k.u.Callback != nil {
 		actor = k.u.Callback.From
@@ -265,7 +296,7 @@ func (e *Engine) target(ctx context.Context, k commandContext) (model.User, []st
 			if err == nil && n > 0 {
 				target.ID = n
 				args = args[1:]
-			} else if strings.HasPrefix(args[0], "@") {
+			} else if strings.HasPrefix(args[0], "@") && e.Store != nil {
 				resolved, err := e.Store.ResolveUser(ctx, k.scope, args[0])
 				if err == nil {
 					target = resolved
@@ -277,6 +308,9 @@ func (e *Engine) target(ctx context.Context, k commandContext) (model.User, []st
 	if target.ID <= 0 {
 		return target, args, errors.New("Reply to a user or supply a positive Telegram user ID. Unknown usernames cannot be resolved safely.")
 	}
+	if e.Telegram == nil {
+		return target, args, errors.New("Telegram could not verify target identity.")
+	}
 	var member telegram.MemberStatus
 	if err := e.Telegram.Get(ctx, "getChatMember", map[string]any{"chat_id": k.scope.ChatID, "user_id": target.ID}, &member); err != nil {
 		return target, args, errors.New("Telegram could not verify target identity.")
@@ -287,6 +321,9 @@ func (e *Engine) target(ctx context.Context, k commandContext) (model.User, []st
 	return member.User, args, nil
 }
 func (e *Engine) dispatch(ctx context.Context, k commandContext) (Result, error) {
+	if e.Store == nil {
+		return Result{}, errors.New("command store unavailable")
+	}
 	if _, err := e.Store.LoadPolicy(ctx, k.scope); err != nil {
 		return e.deniedOrError(ctx, k, err)
 	}
@@ -366,8 +403,6 @@ func (e *Engine) unsupported(k commandContext) Result {
 		reason = "Telegram does not expose historical join time for members not observed by the bot."
 	case "tag":
 		reason = "Telegram Bot API does not enumerate the full group member inventory (SRS OQ-16)."
-	case "addsticker", "delsticker", "createpack", "delpack", "packlist":
-		reason = "Sticker pack ownership, collection persistence and sticker-set Bot API operations have not yet been implemented; documented pack workflows are deferred."
 	case "tosticker", "togif":
 		reason = "Media conversion requires a bounded image/video conversion pipeline; no converter is configured or implemented."
 	case "asl", "myasl", "setasl", "setglobalasl":

@@ -34,6 +34,22 @@ type ActionOutcome struct {
 	RetryAt         time.Time
 }
 
+type restrictionRef struct {
+	ID      string `json:"id"`
+	Version int64  `json:"version"`
+}
+
+func revocationRestrictionStatus(actionStatus string) (status string, setRevokedAt bool, update bool) {
+	switch actionStatus {
+	case "SUCCEEDED":
+		return "REVOKED", true, true
+	case "PERMANENT_FAILURE", "UNKNOWN":
+		return "UNKNOWN", false, true
+	default:
+		return "", false, false
+	}
+}
+
 func (t *Tx) EnqueueAction(ctx context.Context, a Action) error {
 	if a.BotID <= 0 || (t.botID > 0 && a.BotID != t.botID) || a.UserID < 0 || a.IdempotencyKey == "" || a.Method == "" {
 		return errors.New("invalid outbound action identity")
@@ -50,6 +66,7 @@ func (t *Tx) EnqueueAction(ctx context.Context, a Action) error {
 	}
 	delete(payload, "_restriction_id")
 	delete(payload, "_restriction_version")
+	delete(payload, "_revoke_restrictions")
 	a.Payload, _ = json.Marshal(payload)
 	var targetChat, targetUser int64
 	if raw, ok := payload["chat_id"]; ok {
@@ -82,7 +99,7 @@ func (t *Tx) EnqueueAction(ctx context.Context, a Action) error {
 		if targetChat == 0 || (targetChat < 0 && targetChat != a.ChatID) {
 			return errors.New("delete action requires matching chat target")
 		}
-	case "banChatMember", "unbanChatMember", "restrictChatMember", "promoteChatMember", "setChatPermissions", "pinChatMessage", "unpinChatMessage", "createChatInviteLink":
+	case "banChatMember", "unbanChatMember", "restrictChatMember", "promoteChatMember", "setChatPermissions", "pinChatMessage", "unpinChatMessage", "createChatInviteLink", "setChatPhoto":
 		if a.ChatID >= 0 || targetChat != a.ChatID {
 			return errors.New("moderation action requires matching registered group target")
 		}
@@ -110,6 +127,7 @@ func (t *Tx) EnqueueAction(ctx context.Context, a Action) error {
 			return err
 		}
 	}
+	attachedPending := false
 	if a.Method == "banChatMember" || a.Method == "restrictChatMember" {
 		kind := "BAN"
 		if a.Method == "restrictChatMember" {
@@ -122,8 +140,36 @@ func (t *Tx) EnqueueAction(ctx context.Context, a Action) error {
 			return err
 		}
 		if err == nil {
+			attachedPending = true
 			payload["_restriction_id"], _ = json.Marshal(id)
 			payload["_restriction_version"], _ = json.Marshal(version)
+			a.Payload, _ = json.Marshal(payload)
+		}
+	}
+	if a.Method == "unbanChatMember" || (a.Method == "restrictChatMember" && !attachedPending) {
+		kind := "BAN"
+		if a.Method == "restrictChatMember" {
+			kind = "MUTE"
+		}
+		rows, err := t.conn.Query(ctx, "SELECT restriction_id::text,state_version FROM moderation.member_restrictions WHERE bot_id=$1 AND chat_id=$2 AND user_id=$3 AND (restriction_type=$4 OR ($4='MUTE' AND restriction_type IN ('SILENCE','RESTRICT'))) AND status='REVOKING' ORDER BY starts_at DESC", a.BotID, a.ChatID, a.UserID, kind)
+		if err != nil {
+			return err
+		}
+		var refs []restrictionRef
+		for rows.Next() {
+			var ref restrictionRef
+			if err = rows.Scan(&ref.ID, &ref.Version); err != nil {
+				rows.Close()
+				return err
+			}
+			refs = append(refs, ref)
+		}
+		rows.Close()
+		if err = rows.Err(); err != nil {
+			return err
+		}
+		if len(refs) > 0 {
+			payload["_revoke_restrictions"], _ = json.Marshal(refs)
 			a.Payload, _ = json.Marshal(payload)
 		}
 	}
@@ -196,7 +242,9 @@ func actionIdentity(b []byte) []byte {
 	// every caller-supplied option remains part of the operation identity.
 	delete(p, "_restriction_id")
 	delete(p, "_restriction_version")
+	delete(p, "_revoke_restrictions")
 	delete(p, "_encrypted_text")
+	delete(p, "_encrypted_caption")
 	out, _ := json.Marshal(p)
 	return out
 }
@@ -204,7 +252,7 @@ func (s *Store) EnqueueAction(ctx context.Context, a Action) error {
 	return s.InTx(ctx, func(t *Tx) error { return t.EnqueueAction(ctx, a) })
 }
 func (s *Store) ClaimActions(ctx context.Context, worker string, lease time.Duration, limit int) ([]Action, error) {
-	if worker == "" || lease <= 0 || limit < 1 || s.BotID <= 0 {
+	if s == nil || s.Pool == nil || worker == "" || lease < time.Millisecond || limit < 1 || s.BotID <= 0 {
 		return nil, errors.New("invalid action lease")
 	}
 	var out []Action
@@ -212,6 +260,9 @@ func (s *Store) ClaimActions(ctx context.Context, worker string, lease time.Dura
 		// A replaced, revoked or expired desired restriction must never be
 		// reapplied by a delayed retry. In-flight requests keep their fencing.
 		if _, err := t.conn.Exec(ctx, `UPDATE telegram.action_jobs q SET status='CANCELLED',completed_at=now(),last_error_code='RESTRICTION_SUPERSEDED',lease_owner=NULL,lease_token=NULL,lease_until=NULL WHERE q.bot_id=$1 AND q.safe_retry AND (q.status IN ('PENDING','RETRYABLE_FAILURE') OR (q.status='PROCESSING' AND q.lease_until<=now())) AND q.payload ? '_restriction_id' AND NOT EXISTS(SELECT 1 FROM moderation.member_restrictions r WHERE r.restriction_id::text=q.payload->>'_restriction_id' AND r.bot_id=q.bot_id AND r.chat_id=q.chat_id AND r.user_id=q.user_id AND r.state_version::text=q.payload->>'_restriction_version' AND r.status IN ('PENDING','ACTIVE','UNKNOWN') AND (r.expires_at IS NULL OR r.expires_at>now()))`, s.BotID); err != nil {
+			return err
+		}
+		if _, err := t.conn.Exec(ctx, `UPDATE telegram.action_jobs q SET status='CANCELLED',completed_at=now(),last_error_code='RESTRICTION_SUPERSEDED',lease_owner=NULL,lease_token=NULL,lease_until=NULL WHERE q.bot_id=$1 AND q.safe_retry AND (q.status IN ('PENDING','RETRYABLE_FAILURE') OR (q.status='PROCESSING' AND q.lease_until<=now())) AND q.payload ? '_revoke_restrictions' AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(q.payload->'_revoke_restrictions') elem JOIN moderation.member_restrictions r ON r.restriction_id::text=elem->>'id' AND r.state_version::text=elem->>'version' WHERE r.bot_id=q.bot_id AND r.chat_id=q.chat_id AND r.user_id=q.user_id AND r.status IN ('REVOKING','UNKNOWN'))`, s.BotID); err != nil {
 			return err
 		}
 		if _, err := t.conn.Exec(ctx, `UPDATE telegram.action_attempts a SET outcome='UNKNOWN',completed_at=now(),error_code='RESTRICTION_SUPERSEDED' FROM telegram.action_jobs j WHERE j.bot_id=$1 AND j.action_id=a.action_id AND j.status='CANCELLED' AND a.outcome='STARTED'`, s.BotID); err != nil {
@@ -226,6 +277,12 @@ func (s *Store) ClaimActions(ctx context.Context, worker string, lease time.Dura
 			return err
 		}
 		if _, err := t.conn.Exec(ctx, "UPDATE moderation.enforcement_actions e SET status='UNKNOWN' FROM telegram.action_jobs j WHERE e.action_id=j.enforcement_action_id AND j.bot_id=$1 AND j.status='UNKNOWN' AND e.status<>'UNKNOWN'", s.BotID); err != nil {
+			return err
+		}
+		if _, err := t.conn.Exec(ctx, `UPDATE moderation.member_restrictions r SET status='UNKNOWN' FROM telegram.action_jobs j WHERE j.bot_id=$1 AND j.status='UNKNOWN' AND j.payload ? '_restriction_id' AND r.restriction_id::text=j.payload->>'_restriction_id' AND r.state_version::text=j.payload->>'_restriction_version' AND r.bot_id=j.bot_id AND r.chat_id=j.chat_id AND r.status='PENDING'`, s.BotID); err != nil {
+			return err
+		}
+		if _, err := t.conn.Exec(ctx, `UPDATE moderation.member_restrictions r SET status='UNKNOWN' FROM telegram.action_jobs j, jsonb_array_elements(j.payload->'_revoke_restrictions') elem WHERE j.bot_id=$1 AND j.status='UNKNOWN' AND j.payload ? '_revoke_restrictions' AND r.restriction_id::text=elem->>'id' AND r.state_version::text=elem->>'version' AND r.bot_id=j.bot_id AND r.chat_id=j.chat_id AND r.status='REVOKING'`, s.BotID); err != nil {
 			return err
 		}
 		if _, err := t.conn.Exec(ctx, `UPDATE engagement.sticker_packs p SET status='UNKNOWN',updated_at=now() FROM telegram.action_jobs j WHERE j.bot_id=$1 AND j.payload->>'_pack_id'=p.pack_id::text AND p.bot_id=j.bot_id AND p.owner_user_id=j.user_id AND j.status='UNKNOWN' AND p.status<>'UNKNOWN'`, s.BotID); err != nil {
@@ -264,6 +321,9 @@ func (s *Store) ClaimActions(ctx context.Context, worker string, lease time.Dura
 
 // StartAttempt commits the attempt marker before any Telegram network request.
 func (s *Store) StartAttempt(ctx context.Context, a Action) (int, error) {
+	if s == nil || s.Pool == nil || s.BotID <= 0 || a.ID == "" || a.Token == "" {
+		return 0, errors.New("invalid action attempt lease")
+	}
 	var n int
 	err := s.InTx(ctx, func(t *Tx) error {
 		err := t.conn.QueryRow(ctx, "UPDATE telegram.action_jobs j SET attempts=attempts+1 WHERE action_id=$1::uuid AND lease_token=$2::uuid AND bot_id=$3 AND status='PROCESSING' AND lease_until>now() AND NOT EXISTS(SELECT 1 FROM telegram.action_attempts a WHERE a.action_id=j.action_id AND a.outcome='STARTED') RETURNING attempts", a.ID, a.Token, s.BotID).Scan(&n)
@@ -286,6 +346,9 @@ func (s *Store) FinishAction(ctx context.Context, a Action, attempt int, result 
 	}
 	if result.Status == "RETRYABLE_FAILURE" && result.RetryAt.IsZero() {
 		return errors.New("retry requires next attempt time")
+	}
+	if s == nil || s.Pool == nil || s.BotID <= 0 || a.ID == "" || a.Token == "" || attempt < 1 {
+		return errors.New("invalid action completion lease")
 	}
 	return s.InTx(ctx, func(t *Tx) error {
 		var chat, user *int64
@@ -340,9 +403,10 @@ func (s *Store) FinishAction(ctx context.Context, a Action, attempt int, result 
 			return ErrConflict
 		}
 		var metadata struct {
-			DeleteAfter        int    `json:"_delete_after_seconds"`
-			RestrictionID      string `json:"_restriction_id"`
-			RestrictionVersion int64  `json:"_restriction_version"`
+			DeleteAfter        int              `json:"_delete_after_seconds"`
+			RestrictionID      string           `json:"_restriction_id"`
+			RestrictionVersion int64            `json:"_restriction_version"`
+			RevokeRestrictions []restrictionRef `json:"_revoke_restrictions"`
 		}
 		if err = json.Unmarshal(a.Payload, &metadata); err != nil {
 			return err
@@ -374,11 +438,38 @@ func (s *Store) FinishAction(ctx context.Context, a Action, attempt int, result 
 				return err
 			}
 		}
+		if len(metadata.RevokeRestrictions) > 0 {
+			if state, setRevokedAt, ok := revocationRestrictionStatus(result.Status); ok {
+				for _, ref := range metadata.RevokeRestrictions {
+					if ref.ID == "" || ref.Version < 1 {
+						continue
+					}
+					if setRevokedAt {
+						if _, err = t.conn.Exec(ctx, "UPDATE moderation.member_restrictions SET status=$4,revoked_at=now() WHERE restriction_id=$1::uuid AND state_version=$2 AND bot_id=$3 AND chat_id=$5 AND status IN ('REVOKING','UNKNOWN')", ref.ID, ref.Version, a.BotID, state, a.ChatID); err != nil {
+							return err
+						}
+					} else {
+						if _, err = t.conn.Exec(ctx, "UPDATE moderation.member_restrictions SET status=$4 WHERE restriction_id=$1::uuid AND state_version=$2 AND bot_id=$3 AND chat_id=$5 AND status='REVOKING'", ref.ID, ref.Version, a.BotID, state, a.ChatID); err != nil {
+							return err
+						}
+					}
+				}
+			}
+		}
 		if _, err = t.conn.Exec(ctx, "UPDATE moderation.enforcement_actions SET status=$2,completed_at=CASE WHEN $2 IN ('SUCCEEDED','PERMANENT_FAILURE') THEN now() ELSE completed_at END WHERE action_id=(SELECT enforcement_action_id FROM telegram.action_jobs WHERE action_id=$1::uuid)", a.ID, result.Status); err != nil {
 			return err
 		}
-		if result.Status == "SUCCEEDED" && a.Method == "deleteMessage" && a.ChatID < 0 {
-			if _, err = t.conn.Exec(ctx, "INSERT INTO analytics.group_daily_stats(bot_id,chat_id,stat_date,deleted_messages) VALUES($1,$2,current_date,1) ON CONFLICT(bot_id,chat_id,stat_date) DO UPDATE SET deleted_messages=analytics.group_daily_stats.deleted_messages+1", a.BotID, a.ChatID); err != nil {
+		if result.Status == "SUCCEEDED" && a.ChatID < 0 && (a.Method == "deleteMessage" || a.Method == "deleteMessages") {
+			deleted := 1
+			if a.Method == "deleteMessages" {
+				var batch struct {
+					IDs []int64 `json:"message_ids"`
+				}
+				if json.Unmarshal(a.Payload, &batch) == nil && len(batch.IDs) > 0 {
+					deleted = len(batch.IDs)
+				}
+			}
+			if _, err = t.conn.Exec(ctx, "INSERT INTO analytics.group_daily_stats(bot_id,chat_id,stat_date,deleted_messages) VALUES($1,$2,current_date,$3) ON CONFLICT(bot_id,chat_id,stat_date) DO UPDATE SET deleted_messages=analytics.group_daily_stats.deleted_messages+$3", a.BotID, a.ChatID, deleted); err != nil {
 				return err
 			}
 		}

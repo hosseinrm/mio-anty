@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -58,6 +59,9 @@ func (e *Engine) guide(k commandContext, s redisstate.Session) Result {
 }
 func (e *Engine) guidePage(k commandContext, s redisstate.Session, category, page int) Result {
 	categories := guideCategories()
+	if category < 0 || category >= len(categories) {
+		return e.reply(k, "Invalid help category.")
+	}
 	entries := []string{}
 	for _, command := range guideCatalog {
 		if command.Category == categories[category] {
@@ -123,6 +127,9 @@ func (e *Engine) menuCallback(ctx context.Context, k commandContext, s redisstat
 		page, _ := strconv.Atoi(args[1])
 		return e.guidePage(k, s, category, page), nil
 	case "groups":
+		if e.Store == nil {
+			return Result{}, errors.New("command store unavailable")
+		}
 		scopes, err := e.Store.ListScopes(ctx, e.BotID)
 		if err != nil {
 			return Result{}, err

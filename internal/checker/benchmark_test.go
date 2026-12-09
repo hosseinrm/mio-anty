@@ -139,3 +139,29 @@ func BenchmarkSnapshotReplacement(b *testing.B) {
 		r.Activate(s)
 	}
 }
+func BenchmarkFullEvaluationVIPBypass(b *testing.B) {
+	p := benchmarkPolicy(100)
+	p.Members[42] = model.Member{Role: "VIP"}
+	e := engineFor(b, p)
+	m := messageFixture()
+	m.Text = "A VIP message with https://example.org and blocked-term-0001"
+	b.ReportAllocs()
+	for b.Loop() {
+		d, err := e.Evaluate(context.Background(), m)
+		if err != nil || d.Action != "ALLOW" {
+			b.Fatal(d, err)
+		}
+	}
+}
+func BenchmarkFilterTrie1000WithMatches(b *testing.B) {
+	p := benchmarkPolicy(1000)
+	m := compileMatcher(p.Filters)
+	text := "ordinary discussion containing blocked-term-0000 and blocked-term-0999"
+	b.ReportAllocs()
+	for b.Loop() {
+		if got := m.match(text); len(got) != 2 {
+			b.Fatalf("expected 2 matches, got %d", len(got))
+		}
+	}
+}
+

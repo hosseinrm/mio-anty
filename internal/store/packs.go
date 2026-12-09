@@ -53,8 +53,14 @@ func (t *Tx) validatePackAction(ctx context.Context, a Action, p map[string]json
 }
 
 func (s *Store) ListPacks(ctx context.Context, botID, userID int64) ([]Pack, error) {
+	if s == nil {
+		return nil, errors.New("PostgreSQL pool not initialized")
+	}
 	if botID <= 0 || botID != s.BotID || userID <= 0 {
 		return nil, ErrPackInput
+	}
+	if s.Pool == nil {
+		return nil, errors.New("PostgreSQL pool not initialized")
 	}
 	rows, err := s.Pool.Query(ctx, "SELECT pack_id::text,telegram_set_name,title,status FROM engagement.sticker_packs WHERE bot_id=$1 AND owner_user_id=$2 ORDER BY created_at DESC", botID, userID)
 	if err != nil {
@@ -75,13 +81,22 @@ func (s *Store) ListPacks(ctx context.Context, botID, userID int64) ([]Pack, err
 // RequestPackOperation owns only the caller's bot-wide pack. Fresh scoped
 // entertainment authority and durable Telegram intent commit in one transaction.
 func (s *Store) RequestPackOperation(ctx context.Context, sc model.Scope, actor int64, eventKey, operation, setName string, spec StickerSpec) ([]Action, error) {
+	if s == nil {
+		return nil, errors.New("PostgreSQL pool not initialized")
+	}
 	if !sc.Valid() || sc.ChatID >= 0 || sc.BotID != s.BotID || actor <= 0 || eventKey == "" {
 		return nil, ErrPackInput
+	}
+	if s.Pool == nil {
+		return nil, errors.New("PostgreSQL pool not initialized")
 	}
 	var actions []Action
 	err := s.InTx(ctx, func(t *Tx) error {
 		var revision int64
 		if err := t.conn.QueryRow(ctx, "SELECT current_revision FROM runtime.group_policy_heads WHERE bot_id=$1 AND chat_id=$2 FOR UPDATE", sc.BotID, sc.ChatID).Scan(&revision); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
 			return err
 		}
 		p, err := loadPolicy(ctx, t.conn, sc)

@@ -108,3 +108,24 @@ func TestSuccessEnvelopeStillRequiresConfirmedOperationResult(t *testing.T) {
 		}
 	}
 }
+
+func TestStickerTitleValidationAndNilClient(t *testing.T) {
+	var nilClient *Client
+	if r := nilClient.Call(context.Background(), "createNewStickerSet", map[string]any{}); r.Status != "RETRY" || r.ErrorCode != "telegram_unconfigured" {
+		t.Fatalf("nil client sticker call = %+v", r)
+	}
+	c := New("1:CANARY", "http://127.0.0.1:1")
+	defer c.Close()
+	for _, title := range []string{"", strings.Repeat("a", 65)} {
+		r := c.Call(context.Background(), "createNewStickerSet", map[string]any{
+			"user_id":  42,
+			"name":     "tgm_fixture_by_test_bot",
+			"title":    title,
+			"stickers": []map[string]any{{"sticker": "s1", "format": "static", "emoji_list": []string{"🙂"}}},
+		})
+		if r.Status != "PERMANENT" || r.ErrorCode != "invalid_sticker_title" {
+			t.Fatalf("title %q: expected invalid_sticker_title, got %+v", title, r)
+		}
+	}
+}
+

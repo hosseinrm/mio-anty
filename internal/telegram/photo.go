@@ -18,6 +18,9 @@ import (
 // getFile. Redirects are disabled. It never follows user-supplied URLs or writes
 // downloaded bytes to disk. Read-only preparation failures can be retried safely.
 func (c *Client) downloadFile(ctx context.Context, id string, maxBytes int64) ([]byte, Result) {
+	if c == nil || c.http == nil {
+		return nil, Result{Status: "RETRY", ErrorCode: "telegram_unconfigured", RetryAfter: time.Second}
+	}
 	if id == "" || len(id) > 1024 || strings.Contains(id, "://") {
 		return nil, Result{Status: "PERMANENT", ErrorCode: "invalid_file_id"}
 	}
@@ -49,8 +52,11 @@ func (c *Client) downloadFile(ctx context.Context, id string, maxBytes int64) ([
 		return nil, Result{Status: "RETRY", ErrorCode: "file_download_unavailable", RetryAfter: time.Second}
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return nil, Result{Status: "RETRY", ErrorCode: "file_download_rate_limited", TelegramCode: http.StatusTooManyRequests, RetryAfter: parseRetryAfterHeader(resp.Header.Get("Retry-After"))}
+	}
 	if resp.StatusCode != 200 {
-		return nil, Result{Status: "RETRY", ErrorCode: "file_download_rejected", RetryAfter: time.Second}
+		return nil, Result{Status: "RETRY", ErrorCode: "file_download_rejected", TelegramCode: resp.StatusCode, RetryAfter: time.Second}
 	}
 	b, e := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if e != nil {
@@ -62,6 +68,9 @@ func (c *Client) downloadFile(ctx context.Context, id string, maxBytes int64) ([
 	return b, Result{}
 }
 func (c *Client) upload(ctx context.Context, method string, fields map[string]string, field, filename string, data []byte) Result {
+	if c == nil || c.http == nil {
+		return Result{Status: "RETRY", ErrorCode: "telegram_unconfigured", RetryAfter: time.Second}
+	}
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	for k, v := range fields {
@@ -106,13 +115,16 @@ func (c *Client) setPhoto(ctx context.Context, payload any) Result {
 		return r
 	}
 	typ := http.DetectContentType(b)
-	if typ != "image/jpeg" && typ != "image/png" {
+	filename := "photo.png"
+	if typ == "image/jpeg" {
+		filename = "photo.jpg"
+	} else if typ != "image/png" {
 		return Result{Status: "PERMANENT", ErrorCode: "photo_format_invalid"}
 	}
-	return c.upload(ctx, "setChatPhoto", map[string]string{"chat_id": strconv.FormatInt(p.ChatID, 10)}, "photo", "photo.png", b)
+	return c.upload(ctx, "setChatPhoto", map[string]string{"chat_id": strconv.FormatInt(p.ChatID, 10)}, "photo", filename, b)
 }
 func validFilePath(p string) bool {
-	if p == "" || len(p) > 1024 || strings.HasPrefix(p, "/") || strings.ContainsAny(p, "\\?#\r\n") {
+	if p == "" || len(p) > 1024 || strings.HasPrefix(p, "/") || strings.ContainsAny(p, "\\?#\r\n") || strings.ContainsRune(p, 0) {
 		return false
 	}
 	for _, s := range strings.Split(p, "/") {

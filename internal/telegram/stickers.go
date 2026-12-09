@@ -23,6 +23,9 @@ type inputSticker struct {
 }
 
 func (c *Client) stickerOperation(ctx context.Context, method string, payload any) Result {
+	if c == nil || c.http == nil {
+		return Result{Status: "RETRY", ErrorCode: "telegram_unconfigured", RetryAfter: time.Second}
+	}
 	raw, e := json.Marshal(payload)
 	if e != nil {
 		return Result{Status: "PERMANENT", ErrorCode: "invalid_sticker_payload"}
@@ -36,6 +39,9 @@ func (c *Client) stickerOperation(ctx context.Context, method string, payload an
 	}
 	if e = json.Unmarshal(raw, &p); e != nil || p.UserID <= 0 || len(p.Name) > 64 || p.Name == "" {
 		return Result{Status: "PERMANENT", ErrorCode: "invalid_sticker_target"}
+	}
+	if method == "createNewStickerSet" && (p.Title == "" || len(p.Title) > 64) {
+		return Result{Status: "PERMANENT", ErrorCode: "invalid_sticker_title"}
 	}
 	list := p.Stickers
 	if method == "addStickerToSet" {

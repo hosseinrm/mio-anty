@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,8 @@ import (
 	"time"
 )
 
+const maxInboxPayloadBytes = 1 << 20
+
 type Inbox struct {
 	BotID, UpdateID, ChatID int64
 	Payload                 []byte
@@ -16,12 +19,48 @@ type Inbox struct {
 	Attempts                int
 }
 
-// Accept returns only after the insert's implicit transaction has committed.
+func detectUpdateType(payload []byte) string {
+	var shape struct {
+		Message  json.RawMessage `json:"message"`
+		Edited   json.RawMessage `json:"edited_message"`
+		Callback json.RawMessage `json:"callback_query"`
+		MyMember json.RawMessage `json:"my_chat_member"`
+		Member   json.RawMessage `json:"chat_member"`
+	}
+	if json.Unmarshal(payload, &shape) != nil {
+		return "UPDATE"
+	}
+	switch {
+	case presentInboxJSON(shape.Message):
+		return "MESSAGE"
+	case presentInboxJSON(shape.Edited):
+		return "EDITED_MESSAGE"
+	case presentInboxJSON(shape.Callback):
+		return "CALLBACK_QUERY"
+	case presentInboxJSON(shape.MyMember):
+		return "MY_CHAT_MEMBER"
+	case presentInboxJSON(shape.Member):
+		return "CHAT_MEMBER"
+	default:
+		return "UPDATE"
+	}
+}
+
+func presentInboxJSON(raw json.RawMessage) bool {
+	b := bytes.TrimSpace(raw)
+	return len(b) > 0 && !bytes.Equal(b, []byte("null"))
+}
+
+// Accept returns only after the insert's transaction has committed.
 // Private and unregistered chat updates intentionally do not require a tenant FK.
 func (s *Store) Accept(ctx context.Context, bot, update, chat int64, payload []byte) (bool, error) {
-	if bot <= 0 || bot != s.BotID || update < 0 || !json.Valid(payload) {
+	if s == nil {
+		return false, errors.New("store unconfigured")
+	}
+	if bot <= 0 || bot != s.BotID || update < 0 || len(payload) == 0 || len(payload) > maxInboxPayloadBytes || !json.Valid(payload) {
 		return false, errors.New("invalid inbox update")
 	}
+	updateType := detectUpdateType(payload)
 	inserted := false
 	err := s.InTx(ctx, func(t *Tx) error {
 		var pending int64
@@ -43,7 +82,7 @@ func (s *Store) Accept(ctx context.Context, bot, update, chat int64, payload []b
 		if pending >= max {
 			return ErrBackpressure
 		}
-		tag, err := t.conn.Exec(ctx, "INSERT INTO telegram.update_inbox(bot_id,update_id,tenant_chat_id,payload) VALUES($1,$2,$3,$4) ON CONFLICT(bot_id,update_id) DO NOTHING", bot, update, nullableID(chat), payload)
+		tag, err := t.conn.Exec(ctx, "INSERT INTO telegram.update_inbox(bot_id,update_id,tenant_chat_id,update_type,payload) VALUES($1,$2,$3,$4,$5) ON CONFLICT(bot_id,update_id) DO NOTHING", bot, update, nullableID(chat), updateType, payload)
 		if err != nil {
 			return err
 		}
@@ -56,7 +95,10 @@ func (s *Store) Accept(ctx context.Context, bot, update, chat int64, payload []b
 	return inserted, err
 }
 func (s *Store) ClaimInbox(ctx context.Context, worker string, lease time.Duration) (*Inbox, error) {
-	if worker == "" || lease <= 0 || s.BotID <= 0 {
+	if s == nil || s.Pool == nil {
+		return nil, errors.New("store unconfigured")
+	}
+	if worker == "" || lease < time.Millisecond || s.BotID <= 0 {
 		return nil, errors.New("invalid inbox lease")
 	}
 	var item Inbox
@@ -84,8 +126,14 @@ func (s *Store) ClaimInbox(ctx context.Context, worker string, lease time.Durati
 // ProcessInbox fences an old worker, atomically commits all transaction callback
 // effects and completion, and minimizes the sensitive payload immediately.
 func (s *Store) ProcessInbox(ctx context.Context, item Inbox, fn func(*Tx) error) error {
-	if item.BotID != s.BotID {
+	if s == nil {
+		return errors.New("store unconfigured")
+	}
+	if item.BotID != s.BotID || item.Token == "" {
 		return ErrLeaseLost
+	}
+	if fn == nil {
+		return errors.New("invalid inbox processor")
 	}
 	return s.InTx(ctx, func(t *Tx) error {
 		var chat *int64
@@ -111,7 +159,10 @@ func (s *Store) ProcessInbox(ctx context.Context, item Inbox, fn func(*Tx) error
 	})
 }
 func (s *Store) RetryInbox(ctx context.Context, item Inbox, code string, next time.Time, terminal bool) error {
-	if item.BotID != s.BotID {
+	if s == nil {
+		return errors.New("store unconfigured")
+	}
+	if item.BotID != s.BotID || item.Token == "" {
 		return ErrLeaseLost
 	}
 	status := "RETRYABLE_FAILURE"
@@ -133,10 +184,16 @@ func (s *Store) RetryInbox(ctx context.Context, item Inbox, code string, next ti
 	})
 }
 func (s *Store) FinishInbox(ctx context.Context, item Inbox, status, code string) error {
-	if status == "PROCESSED" {
+	switch status {
+	case "PROCESSED":
 		return s.ProcessInbox(ctx, item, func(*Tx) error { return nil })
+	case "RETRYABLE_FAILURE":
+		return s.RetryInbox(ctx, item, code, time.Now().UTC(), false)
+	case "PERMANENT_FAILURE":
+		return s.RetryInbox(ctx, item, code, time.Now().UTC(), true)
+	default:
+		return errors.New("invalid inbox completion status")
 	}
-	return s.RetryInbox(ctx, item, code, time.Now().UTC(), status == "PERMANENT_FAILURE")
 }
 func (t *Tx) ObserveMember(ctx context.Context, sc model.Scope, u model.User, status, admin string, updateID int64) error {
 	if err := t.UpsertUser(ctx, u); err != nil {
