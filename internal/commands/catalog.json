@@ -1,0 +1,3661 @@
+{
+  "schema_version": 1,
+  "source_sha256": "5b35358741475a6fb36c5c56bf14fd4d702708fdc9313337803f6279d11417fe",
+  "commands": [
+    {
+      "id": "CMD-001",
+      "syntax": "/start",
+      "normalized": "/start",
+      "argument_hint": "",
+      "category": "Setup",
+      "topic": "/start",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 32,
+        "anchor": ""
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-SETUP-GPID",
+      "syntax": "gpid",
+      "normalized": "gpid",
+      "argument_hint": "Group setup ID",
+      "category": "Setup",
+      "topic": "Private group-settings setup",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 46,
+        "anchor": "private-group-settings-setup"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-002",
+      "syntax": "Lock Link",
+      "normalized": "lock link",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Link",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 83,
+        "anchor": "help-locks-link"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-003",
+      "syntax": "Unlock Link",
+      "normalized": "unlock link",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Link",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 85,
+        "anchor": "help-locks-link"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-004",
+      "syntax": "Lock Hyper",
+      "normalized": "lock hyper",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Link",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 97,
+        "anchor": "help-locks-link"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-005",
+      "syntax": "Unlock Hyper",
+      "normalized": "unlock hyper",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Link",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 99,
+        "anchor": "help-locks-link"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-006",
+      "syntax": "Lock Username",
+      "normalized": "lock username",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Username",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 114,
+        "anchor": "help-locks-username"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-007",
+      "syntax": "Unlock Username",
+      "normalized": "unlock username",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Username",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 116,
+        "anchor": "help-locks-username"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-008",
+      "syntax": "Lock Hashtag",
+      "normalized": "lock hashtag",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Hashtag",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 131,
+        "anchor": "help-locks-hashtag"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-009",
+      "syntax": "Unlock Hashtag",
+      "normalized": "unlock hashtag",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Hashtag",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 133,
+        "anchor": "help-locks-hashtag"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-010",
+      "syntax": "Lock English",
+      "normalized": "lock english",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "English",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 148,
+        "anchor": "help-locks-english"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-011",
+      "syntax": "Unlock English",
+      "normalized": "unlock english",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "English",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 150,
+        "anchor": "help-locks-english"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-012",
+      "syntax": "Lock Persian",
+      "normalized": "lock persian",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Persian",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 165,
+        "anchor": "help-locks-persian"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-013",
+      "syntax": "Unlock Persian",
+      "normalized": "unlock persian",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Persian",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 167,
+        "anchor": "help-locks-persian"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-014",
+      "syntax": "Lock Text",
+      "normalized": "lock text",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Text",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 182,
+        "anchor": "help-locks-text"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-015",
+      "syntax": "Unlock Text",
+      "normalized": "unlock text",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Text",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 184,
+        "anchor": "help-locks-text"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-016",
+      "syntax": "Lock badword",
+      "normalized": "lock badword",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Bad word",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 199,
+        "anchor": "help-locks-bad-word"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-017",
+      "syntax": "Unlock badword",
+      "normalized": "unlock badword",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Bad word",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 201,
+        "anchor": "help-locks-bad-word"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-018",
+      "syntax": "Lock Game",
+      "normalized": "lock game",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Game",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 216,
+        "anchor": "help-locks-game"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-019",
+      "syntax": "Unlock Game",
+      "normalized": "unlock game",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Game",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 218,
+        "anchor": "help-locks-game"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-020",
+      "syntax": "Lock TgService",
+      "normalized": "lock tgservice",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "service",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 230,
+        "anchor": "help-locks-service"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-021",
+      "syntax": "Unlock TgService",
+      "normalized": "unlock tgservice",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "service",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 232,
+        "anchor": "help-locks-service"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-022",
+      "syntax": "Lock Inline",
+      "normalized": "lock inline",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Inline button",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 244,
+        "anchor": "help-locks-inline-button"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-023",
+      "syntax": "Unlock Inline",
+      "normalized": "unlock inline",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Inline button",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 246,
+        "anchor": "help-locks-inline-button"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-024",
+      "syntax": "Lock Bot",
+      "normalized": "lock bot",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Bot (bot adder)",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 258,
+        "anchor": "help-locks-bot-bot-adder"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-025",
+      "syntax": "Unlock Bot",
+      "normalized": "unlock bot",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Bot (bot adder)",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 260,
+        "anchor": "help-locks-bot-bot-adder"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-026",
+      "syntax": "Lock BotAdder",
+      "normalized": "lock botadder",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Bot (bot adder)",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 269,
+        "anchor": "help-locks-bot-bot-adder"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-027",
+      "syntax": "Unlock BotAdder",
+      "normalized": "unlock botadder",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Bot (bot adder)",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 271,
+        "anchor": "help-locks-bot-bot-adder"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-028",
+      "syntax": "Lock Forward",
+      "normalized": "lock forward",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Forward",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 283,
+        "anchor": "help-locks-forward"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-029",
+      "syntax": "Unlock Forward",
+      "normalized": "unlock forward",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Forward",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 285,
+        "anchor": "help-locks-forward"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-030",
+      "syntax": "Lock Emoji",
+      "normalized": "lock emoji",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Emoji",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 311,
+        "anchor": "help-locks-emoji"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-031",
+      "syntax": "Lock OneEmoji",
+      "normalized": "lock oneemoji",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Emoji",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 313,
+        "anchor": "help-locks-emoji"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-032",
+      "syntax": "Lock JustEmoji",
+      "normalized": "lock justemoji",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Emoji",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 315,
+        "anchor": "help-locks-emoji"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-033",
+      "syntax": "Unlock Emoji",
+      "normalized": "unlock emoji",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Emoji",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 317,
+        "anchor": "help-locks-emoji"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-034",
+      "syntax": "Lock Edit",
+      "normalized": "lock edit",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Edit",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 329,
+        "anchor": "help-locks-edit"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-035",
+      "syntax": "Unlock Edit",
+      "normalized": "unlock edit",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Edit",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 331,
+        "anchor": "help-locks-edit"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-036",
+      "syntax": "Lock EditMedia",
+      "normalized": "lock editmedia",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Edit",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 344,
+        "anchor": "help-locks-edit"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-037",
+      "syntax": "Unlock EditMedia",
+      "normalized": "unlock editmedia",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Edit",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 346,
+        "anchor": "help-locks-edit"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-038",
+      "syntax": "Lock Photo",
+      "normalized": "lock photo",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Photo",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 358,
+        "anchor": "help-locks-photo"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-039",
+      "syntax": "Unlock Photo",
+      "normalized": "unlock photo",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Photo",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 360,
+        "anchor": "help-locks-photo"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-040",
+      "syntax": "Lock Sticker",
+      "normalized": "lock sticker",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Sticker",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 372,
+        "anchor": "help-locks-sticker"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-041",
+      "syntax": "Lock AnimatedSticker",
+      "normalized": "lock animatedsticker",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Sticker",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 374,
+        "anchor": "help-locks-sticker"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-042",
+      "syntax": "Unlock Sticker",
+      "normalized": "unlock sticker",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Sticker",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 376,
+        "anchor": "help-locks-sticker"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-043",
+      "syntax": "Unlock AnimatedSticker",
+      "normalized": "unlock animatedsticker",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Sticker",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 378,
+        "anchor": "help-locks-sticker"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-044",
+      "syntax": "Lock Gif",
+      "normalized": "lock gif",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Gif",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 390,
+        "anchor": "help-locks-gif"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-045",
+      "syntax": "Unlock Gif",
+      "normalized": "unlock gif",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Gif",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 392,
+        "anchor": "help-locks-gif"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-046",
+      "syntax": "Lock Location",
+      "normalized": "lock location",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Location",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 404,
+        "anchor": "help-locks-location"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-047",
+      "syntax": "Unlock Location",
+      "normalized": "unlock location",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Location",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 406,
+        "anchor": "help-locks-location"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-048",
+      "syntax": "Lock Contact",
+      "normalized": "lock contact",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Contact",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 418,
+        "anchor": "help-locks-contact"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-049",
+      "syntax": "Unlock Contact",
+      "normalized": "unlock contact",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Contact",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 420,
+        "anchor": "help-locks-contact"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-050",
+      "syntax": "Lock Document",
+      "normalized": "lock document",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "File",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 432,
+        "anchor": "help-locks-file"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-051",
+      "syntax": "Unlock Document",
+      "normalized": "unlock document",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "File",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 434,
+        "anchor": "help-locks-file"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-052",
+      "syntax": "Lock Pin",
+      "normalized": "lock pin",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Pin",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 446,
+        "anchor": "help-locks-pin"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-053",
+      "syntax": "Unlock Pin",
+      "normalized": "unlock pin",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Pin",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 448,
+        "anchor": "help-locks-pin"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-054",
+      "syntax": "Lock Command",
+      "normalized": "lock command",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Cmd",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 463,
+        "anchor": "help-locks-cmd"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-055",
+      "syntax": "Unlock Command",
+      "normalized": "unlock command",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Cmd",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 465,
+        "anchor": "help-locks-cmd"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-056",
+      "syntax": "Lock Spoiler",
+      "normalized": "lock spoiler",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Spoiler",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 480,
+        "anchor": "help-locks-spoiler"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-057",
+      "syntax": "Unlock Spoiler",
+      "normalized": "unlock spoiler",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Spoiler",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 482,
+        "anchor": "help-locks-spoiler"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-058",
+      "syntax": "Lock Video",
+      "normalized": "lock video",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Video (video note)",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 494,
+        "anchor": "help-locks-video-video-note"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-059",
+      "syntax": "Lock VideoNote",
+      "normalized": "lock videonote",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Video (video note)",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 496,
+        "anchor": "help-locks-video-video-note"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-060",
+      "syntax": "Unlock Video",
+      "normalized": "unlock video",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Video (video note)",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 498,
+        "anchor": "help-locks-video-video-note"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-061",
+      "syntax": "Unlock VideoNote",
+      "normalized": "unlock videonote",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Video (video note)",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 500,
+        "anchor": "help-locks-video-video-note"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-062",
+      "syntax": "Lock Audio",
+      "normalized": "lock audio",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Audio (voice)",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 512,
+        "anchor": "help-locks-audio-voice"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-063",
+      "syntax": "Lock Voice",
+      "normalized": "lock voice",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Audio (voice)",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 514,
+        "anchor": "help-locks-audio-voice"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-064",
+      "syntax": "Unlock Audio",
+      "normalized": "unlock audio",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Audio (voice)",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 516,
+        "anchor": "help-locks-audio-voice"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-065",
+      "syntax": "Unlock Voice",
+      "normalized": "unlock voice",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "Audio (voice)",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 518,
+        "anchor": "help-locks-audio-voice"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-066",
+      "syntax": "Lock Cmd",
+      "normalized": "lock cmd",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "CMD",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 532,
+        "anchor": "help-locks-cmd-2"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-067",
+      "syntax": "Unlock Cmd",
+      "normalized": "unlock cmd",
+      "argument_hint": "",
+      "category": "Locks",
+      "topic": "CMD",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 534,
+        "anchor": "help-locks-cmd-2"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-068",
+      "syntax": "Lock Tabchi",
+      "normalized": "lock tabchi",
+      "argument_hint": "",
+      "category": "Tabchis (cli bot)",
+      "topic": "CMD",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 571,
+        "anchor": "help-tabchis-cli-bot"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-069",
+      "syntax": "Lock Advertiser",
+      "normalized": "lock advertiser",
+      "argument_hint": "",
+      "category": "Tabchis (cli bot)",
+      "topic": "CMD",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 573,
+        "anchor": "help-tabchis-cli-bot"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-070",
+      "syntax": "Lock Bio",
+      "normalized": "lock bio",
+      "argument_hint": "",
+      "category": "Tabchis (cli bot)",
+      "topic": "CMD",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 575,
+        "anchor": "help-tabchis-cli-bot"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-071",
+      "syntax": "Unlock Tabchi",
+      "normalized": "unlock tabchi",
+      "argument_hint": "",
+      "category": "Tabchis (cli bot)",
+      "topic": "CMD",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 577,
+        "anchor": "help-tabchis-cli-bot"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-072",
+      "syntax": "Unlock Advertiser",
+      "normalized": "unlock advertiser",
+      "argument_hint": "",
+      "category": "Tabchis (cli bot)",
+      "topic": "CMD",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 579,
+        "anchor": "help-tabchis-cli-bot"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-073",
+      "syntax": "Unlock Bio",
+      "normalized": "unlock bio",
+      "argument_hint": "",
+      "category": "Tabchis (cli bot)",
+      "topic": "CMD",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 581,
+        "anchor": "help-tabchis-cli-bot"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-074",
+      "syntax": "Settings",
+      "normalized": "settings",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "View settings",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 599,
+        "anchor": "help-settings-view-settings"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-075",
+      "syntax": "Limit On",
+      "normalized": "limit on",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Message limit",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 613,
+        "anchor": "help-settings-message-limit"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-076",
+      "syntax": "Limit Off",
+      "normalized": "limit off",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Message limit",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 615,
+        "anchor": "help-settings-message-limit"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-077",
+      "syntax": "LimitCount 5",
+      "normalized": "limitcount 5",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Message limit",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 617,
+        "anchor": "help-settings-message-limit"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-078",
+      "syntax": "LimitTime 60",
+      "normalized": "limittime 60",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Message limit",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 619,
+        "anchor": "help-settings-message-limit"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-079",
+      "syntax": "Lock Media",
+      "normalized": "lock media",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Media lock",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 633,
+        "anchor": "help-settings-media-lock"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-080",
+      "syntax": "UnLock Media",
+      "normalized": "unlock media",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Media lock",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 635,
+        "anchor": "help-settings-media-lock"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-081",
+      "syntax": "Lock Media 2 d",
+      "normalized": "lock media 2 d",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Media lock",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 647,
+        "anchor": "help-settings-media-lock"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-082",
+      "syntax": "UnLock Media",
+      "normalized": "unlock media",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Media lock",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 649,
+        "anchor": "help-settings-media-lock"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-083",
+      "syntax": "Lock TMedia 15",
+      "normalized": "lock tmedia 15",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Media lock",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 659,
+        "anchor": "help-settings-media-lock"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-084",
+      "syntax": "UnLock TMedia",
+      "normalized": "unlock tmedia",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Media lock",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 661,
+        "anchor": "help-settings-media-lock"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-085",
+      "syntax": "Strict On",
+      "normalized": "strict on",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Strict",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 673,
+        "anchor": "help-settings-strict"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-086",
+      "syntax": "Strict Off",
+      "normalized": "strict off",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Strict",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 675,
+        "anchor": "help-settings-strict"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-087",
+      "syntax": "StrictMode Mute",
+      "normalized": "strictmode mute",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Strict",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 682,
+        "anchor": "help-settings-strict"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-088",
+      "syntax": "StrictMode Ban",
+      "normalized": "strictmode ban",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Strict",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 683,
+        "anchor": "help-settings-strict"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-089",
+      "syntax": "StrictMode Warn",
+      "normalized": "strictmode warn",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Strict",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 684,
+        "anchor": "help-settings-strict"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-090",
+      "syntax": "StrictMute 30",
+      "normalized": "strictmute 30",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Strict",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 685,
+        "anchor": "help-settings-strict"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-091",
+      "syntax": "Lock Strict",
+      "normalized": "lock strict",
+      "argument_hint": "message type",
+      "category": "Settings",
+      "topic": "Strict",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 694,
+        "anchor": "help-settings-strict"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-092",
+      "syntax": "UnLock Strict",
+      "normalized": "unlock strict",
+      "argument_hint": "message type",
+      "category": "Settings",
+      "topic": "Strict",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 695,
+        "anchor": "help-settings-strict"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-093",
+      "syntax": "AddAdmin",
+      "normalized": "addadmin",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Add admin",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 707,
+        "anchor": "help-settings-add-admin"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-094",
+      "syntax": "RemAdmin",
+      "normalized": "remadmin",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Add admin",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 709,
+        "anchor": "help-settings-add-admin"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-095",
+      "syntax": "AdminList",
+      "normalized": "adminlist",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Add admin",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 711,
+        "anchor": "help-settings-add-admin"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-096",
+      "syntax": "SetMaxChar 150",
+      "normalized": "setmaxchar 150",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "AntiSpam",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 723,
+        "anchor": "help-settings-antispam"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-097",
+      "syntax": "SetMinChar 10",
+      "normalized": "setminchar 10",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "AntiSpam",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 725,
+        "anchor": "help-settings-antispam"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-098",
+      "syntax": "UnLock Char",
+      "normalized": "unlock char",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "AntiSpam",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 727,
+        "anchor": "help-settings-antispam"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-099",
+      "syntax": "SetAutoLock",
+      "normalized": "setautolock",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Auto-lock",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 739,
+        "anchor": "help-settings-auto-lock"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-100",
+      "syntax": "RemAutoLock",
+      "normalized": "remautolock",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Auto-lock",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 741,
+        "anchor": "help-settings-auto-lock"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-101",
+      "syntax": "AutoLockStatus",
+      "normalized": "autolockstatus",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Auto-lock",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 743,
+        "anchor": "help-settings-auto-lock"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-102",
+      "syntax": "Lock Group",
+      "normalized": "lock group",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Group lock",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 763,
+        "anchor": "help-settings-group-lock"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-103",
+      "syntax": "Lock Group 7 h",
+      "normalized": "lock group 7 h",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Group lock",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 765,
+        "anchor": "help-settings-group-lock"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-104",
+      "syntax": "UnLock Group",
+      "normalized": "unlock group",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Group lock",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 767,
+        "anchor": "help-settings-group-lock"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-105",
+      "syntax": "Flood On",
+      "normalized": "flood on",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Antiflood",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 781,
+        "anchor": "help-settings-antiflood"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-106",
+      "syntax": "Flood Off",
+      "normalized": "flood off",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Antiflood",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 783,
+        "anchor": "help-settings-antiflood"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-107",
+      "syntax": "FloodMode Mute",
+      "normalized": "floodmode mute",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Antiflood",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 785,
+        "anchor": "help-settings-antiflood"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-108",
+      "syntax": "FloodMode Ban",
+      "normalized": "floodmode ban",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Antiflood",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 787,
+        "anchor": "help-settings-antiflood"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-109",
+      "syntax": "FloodMode Warn",
+      "normalized": "floodmode warn",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Antiflood",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 789,
+        "anchor": "help-settings-antiflood"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-110",
+      "syntax": "FloodMode TMute",
+      "normalized": "floodmode tmute",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Antiflood",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 791,
+        "anchor": "help-settings-antiflood"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-111",
+      "syntax": "FloodCount 10",
+      "normalized": "floodcount 10",
+      "argument_hint": "",
+      "category": "Settings",
+      "topic": "Antiflood",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 793,
+        "anchor": "help-settings-antiflood"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-112",
+      "syntax": "Warn",
+      "normalized": "warn",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Warning",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 821,
+        "anchor": "help-punishing-warning"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-113",
+      "syntax": "RemWarn",
+      "normalized": "remwarn",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Warning",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 823,
+        "anchor": "help-punishing-warning"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-114",
+      "syntax": "RemWarns",
+      "normalized": "remwarns",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Warning",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 825,
+        "anchor": "help-punishing-warning"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-115",
+      "syntax": "SetWarn 5",
+      "normalized": "setwarn 5",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Warning",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 827,
+        "anchor": "help-punishing-warning"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-116",
+      "syntax": "SetWarnBan",
+      "normalized": "setwarnban",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Warning",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 829,
+        "anchor": "help-punishing-warning"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-117",
+      "syntax": "SetWarnMute",
+      "normalized": "setwarnmute",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Warning",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 831,
+        "anchor": "help-punishing-warning"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-118",
+      "syntax": "WarnList",
+      "normalized": "warnlist",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Warning",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 833,
+        "anchor": "help-punishing-warning"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-119",
+      "syntax": "Clean WarnList",
+      "normalized": "clean warnlist",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Warning",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 835,
+        "anchor": "help-punishing-warning"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-120",
+      "syntax": "Ban",
+      "normalized": "ban",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Ban",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 859,
+        "anchor": "help-punishing-ban"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-121",
+      "syntax": "UnBan",
+      "normalized": "unban",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Ban",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 861,
+        "anchor": "help-punishing-ban"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-122",
+      "syntax": "BanList",
+      "normalized": "banlist",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Ban",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 863,
+        "anchor": "help-punishing-ban"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-123",
+      "syntax": "Clean BanList",
+      "normalized": "clean banlist",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Ban",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 865,
+        "anchor": "help-punishing-ban"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-124",
+      "syntax": "Silent",
+      "normalized": "silent",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Mute",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 879,
+        "anchor": "help-punishing-mute"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-125",
+      "syntax": "UnSilent",
+      "normalized": "unsilent",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Mute",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 881,
+        "anchor": "help-punishing-mute"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-126",
+      "syntax": "SilentList",
+      "normalized": "silentlist",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Mute",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 883,
+        "anchor": "help-punishing-mute"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-127",
+      "syntax": "Clean SilentList",
+      "normalized": "clean silentlist",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Mute",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 885,
+        "anchor": "help-punishing-mute"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-128",
+      "syntax": "Kick",
+      "normalized": "kick",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Kick",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 899,
+        "anchor": "help-punishing-kick"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-129",
+      "syntax": "UnKick",
+      "normalized": "unkick",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Kick",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 901,
+        "anchor": "help-punishing-kick"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-130",
+      "syntax": "Mute",
+      "normalized": "mute",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Temporary mute",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 924,
+        "anchor": "help-punishing-temporary-mute"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-131",
+      "syntax": "UnMute",
+      "normalized": "unmute",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Temporary mute",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 926,
+        "anchor": "help-punishing-temporary-mute"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-132",
+      "syntax": "Ban+",
+      "normalized": "ban+",
+      "argument_hint": "",
+      "category": "Punishing",
+      "topic": "Ban+",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 942,
+        "anchor": "help-punishing-ban-2"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-133",
+      "syntax": "UPanel",
+      "normalized": "upanel",
+      "argument_hint": "",
+      "category": "User panel",
+      "topic": "Ban+",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 956,
+        "anchor": "help-user-panel"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-134",
+      "syntax": "SetOwner",
+      "normalized": "setowner",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Owner role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 980,
+        "anchor": "help-promote-demoting-owner-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-135",
+      "syntax": "RemOwner",
+      "normalized": "remowner",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Owner role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 982,
+        "anchor": "help-promote-demoting-owner-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-136",
+      "syntax": "OwnerList",
+      "normalized": "ownerlist",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Owner role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 984,
+        "anchor": "help-promote-demoting-owner-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-137",
+      "syntax": "Clean OwnerList",
+      "normalized": "clean ownerlist",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Owner role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 986,
+        "anchor": "help-promote-demoting-owner-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-138",
+      "syntax": "Promote",
+      "normalized": "promote",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Moderator role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1004,
+        "anchor": "help-promote-demoting-moderator-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-139",
+      "syntax": "Demote",
+      "normalized": "demote",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Moderator role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1006,
+        "anchor": "help-promote-demoting-moderator-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-140",
+      "syntax": "ModList",
+      "normalized": "modlist",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Moderator role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1008,
+        "anchor": "help-promote-demoting-moderator-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-141",
+      "syntax": "Clean ModList",
+      "normalized": "clean modlist",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Moderator role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1010,
+        "anchor": "help-promote-demoting-moderator-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-142",
+      "syntax": "SetTempMod",
+      "normalized": "settempmod",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Moderator role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1035,
+        "anchor": "help-promote-demoting-moderator-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-143",
+      "syntax": "SetVIP",
+      "normalized": "setvip",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Vip role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1053,
+        "anchor": "help-promote-demoting-vip-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-144",
+      "syntax": "RemVIP",
+      "normalized": "remvip",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Vip role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1055,
+        "anchor": "help-promote-demoting-vip-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-145",
+      "syntax": "VIPList",
+      "normalized": "viplist",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Vip role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1057,
+        "anchor": "help-promote-demoting-vip-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-146",
+      "syntax": "Clean VIPList",
+      "normalized": "clean viplist",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Vip role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1059,
+        "anchor": "help-promote-demoting-vip-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-147",
+      "syntax": "SetTempVIP",
+      "normalized": "settempvip",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Vip role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1080,
+        "anchor": "help-promote-demoting-vip-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-148",
+      "syntax": "Exempt",
+      "normalized": "exempt",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Exempted role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1096,
+        "anchor": "help-promote-demoting-exempted-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-149",
+      "syntax": "RemExempt",
+      "normalized": "remexempt",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Exempted role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1098,
+        "anchor": "help-promote-demoting-exempted-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-150",
+      "syntax": "ExemptList",
+      "normalized": "exemptlist",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Exempted role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1100,
+        "anchor": "help-promote-demoting-exempted-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-151",
+      "syntax": "Clean ExemptList",
+      "normalized": "clean exemptlist",
+      "argument_hint": "",
+      "category": "Promote & demoting",
+      "topic": "Exempted role",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1102,
+        "anchor": "help-promote-demoting-exempted-role"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-152",
+      "syntax": "Del",
+      "normalized": "del",
+      "argument_hint": "count",
+      "category": "Clearing",
+      "topic": "Messages",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1124,
+        "anchor": "help-clearing-messages"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-153",
+      "syntax": "SetAutoClean",
+      "normalized": "setautoclean",
+      "argument_hint": "",
+      "category": "Clearing",
+      "topic": "Messages",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1126,
+        "anchor": "help-clearing-messages"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-154",
+      "syntax": "RemAutoClean",
+      "normalized": "remautoclean",
+      "argument_hint": "",
+      "category": "Clearing",
+      "topic": "Messages",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1128,
+        "anchor": "help-clearing-messages"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-155",
+      "syntax": "AutoClean Stats",
+      "normalized": "autoclean stats",
+      "argument_hint": "",
+      "category": "Clearing",
+      "topic": "Messages",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1130,
+        "anchor": "help-clearing-messages"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-156",
+      "syntax": "Clean WarnList",
+      "normalized": "clean warnlist",
+      "argument_hint": "",
+      "category": "Clearing",
+      "topic": "Warn list",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1142,
+        "anchor": "help-clearing-warn-list"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-157",
+      "syntax": "Clean BanList",
+      "normalized": "clean banlist",
+      "argument_hint": "",
+      "category": "Clearing",
+      "topic": "Ban list",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1154,
+        "anchor": "help-clearing-ban-list"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-158",
+      "syntax": "Clean SilentList",
+      "normalized": "clean silentlist",
+      "argument_hint": "",
+      "category": "Clearing",
+      "topic": "Mute list",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1166,
+        "anchor": "help-clearing-mute-list"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-159",
+      "syntax": "Clean FilterList",
+      "normalized": "clean filterlist",
+      "argument_hint": "",
+      "category": "Clearing",
+      "topic": "Filter list",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1178,
+        "anchor": "help-clearing-filter-list"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-160",
+      "syntax": "Clean ModList",
+      "normalized": "clean modlist",
+      "argument_hint": "",
+      "category": "Clearing",
+      "topic": "Moderator users",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1192,
+        "anchor": "help-clearing-moderator-users"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-161",
+      "syntax": "Clean ExemptList",
+      "normalized": "clean exemptlist",
+      "argument_hint": "",
+      "category": "Clearing",
+      "topic": "Exempted users",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1204,
+        "anchor": "help-clearing-exempted-users"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-162",
+      "syntax": "Clean VipList",
+      "normalized": "clean viplist",
+      "argument_hint": "",
+      "category": "Clearing",
+      "topic": "Vip users",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1216,
+        "anchor": "help-clearing-vip-users"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-163",
+      "syntax": "Clean Nicknames",
+      "normalized": "clean nicknames",
+      "argument_hint": "",
+      "category": "Clearing",
+      "topic": "Nickname list",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1228,
+        "anchor": "help-clearing-nickname-list"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-164",
+      "syntax": "Clean RestrictList",
+      "normalized": "clean restrictlist",
+      "argument_hint": "",
+      "category": "Clearing",
+      "topic": "Restricted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1240,
+        "anchor": "help-clearing-restricted"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-165",
+      "syntax": "Clean BlockList",
+      "normalized": "clean blocklist",
+      "argument_hint": "",
+      "category": "Clearing",
+      "topic": "Blocked",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1252,
+        "anchor": "help-clearing-blocked"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-166",
+      "syntax": "Clean Fake",
+      "normalized": "clean fake",
+      "argument_hint": "",
+      "category": "Clearing",
+      "topic": "Fake accounts",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1264,
+        "anchor": "help-clearing-fake-accounts"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-167",
+      "syntax": "Clean Bots",
+      "normalized": "clean bots",
+      "argument_hint": "",
+      "category": "Clearing",
+      "topic": "Bots",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1276,
+        "anchor": "help-clearing-bots"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-168",
+      "syntax": "Clean DeleteList",
+      "normalized": "clean deletelist",
+      "argument_hint": "",
+      "category": "Clearing",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1288,
+        "anchor": "help-clearing-deleted"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-169",
+      "syntax": "AddFilter",
+      "normalized": "addfilter",
+      "argument_hint": "{word} (deletes message only)",
+      "category": "Filter words",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1300,
+        "anchor": "help-filter-words"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-170",
+      "syntax": "FilterWarn",
+      "normalized": "filterwarn",
+      "argument_hint": "{word} (deletes message and warns sender)",
+      "category": "Filter words",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1302,
+        "anchor": "help-filter-words"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-171",
+      "syntax": "FilterBan",
+      "normalized": "filterban",
+      "argument_hint": "{word} (deletes message and bans sender)",
+      "category": "Filter words",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1304,
+        "anchor": "help-filter-words"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-172",
+      "syntax": "FilterMute",
+      "normalized": "filtermute",
+      "argument_hint": "{word} (deletes message and mutes sender)",
+      "category": "Filter words",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1306,
+        "anchor": "help-filter-words"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-173",
+      "syntax": "RemFilter",
+      "normalized": "remfilter",
+      "argument_hint": "{word} (removing words from the filter)",
+      "category": "Filter words",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1308,
+        "anchor": "help-filter-words"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-174",
+      "syntax": "FilterList",
+      "normalized": "filterlist",
+      "argument_hint": "(wiewing the filter list)",
+      "category": "Filter words",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1310,
+        "anchor": "help-filter-words"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-175",
+      "syntax": "Clean FilterList",
+      "normalized": "clean filterlist",
+      "argument_hint": "(clearing the filter list)",
+      "category": "Filter words",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1312,
+        "anchor": "help-filter-words"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-176",
+      "syntax": "Filter",
+      "normalized": "filter",
+      "argument_hint": "",
+      "category": "Filter words",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1316,
+        "anchor": "help-filter-words"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-177",
+      "syntax": "Panel PV",
+      "normalized": "panel pv",
+      "argument_hint": "",
+      "category": "Filter words",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1322,
+        "anchor": "help-filter-words"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-178",
+      "syntax": "Welcome on",
+      "normalized": "welcome on",
+      "argument_hint": "",
+      "category": "Greeting",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1363,
+        "anchor": "help-greeting"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-179",
+      "syntax": "Welcome off",
+      "normalized": "welcome off",
+      "argument_hint": "",
+      "category": "Greeting",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1365,
+        "anchor": "help-greeting"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-180",
+      "syntax": "SetWelcome",
+      "normalized": "setwelcome",
+      "argument_hint": "",
+      "category": "Greeting",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1367,
+        "anchor": "help-greeting"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-181",
+      "syntax": "GetWelcome",
+      "normalized": "getwelcome",
+      "argument_hint": "",
+      "category": "Greeting",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1369,
+        "anchor": "help-greeting"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-182",
+      "syntax": "ReSetWelcome",
+      "normalized": "resetwelcome",
+      "argument_hint": "",
+      "category": "Greeting",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1371,
+        "anchor": "help-greeting"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-183",
+      "syntax": "SetWelcomeTime 30",
+      "normalized": "setwelcometime 30",
+      "argument_hint": "",
+      "category": "Greeting",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1373,
+        "anchor": "help-greeting"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-184",
+      "syntax": "SetWelcomeMedia",
+      "normalized": "setwelcomemedia",
+      "argument_hint": "",
+      "category": "Greeting",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1375,
+        "anchor": "help-greeting"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-185",
+      "syntax": "ForceAdd on",
+      "normalized": "forceadd on",
+      "argument_hint": "",
+      "category": "ForceAdd",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1404,
+        "anchor": "help-forceadd"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-186",
+      "syntax": "ForceAdd off",
+      "normalized": "forceadd off",
+      "argument_hint": "",
+      "category": "ForceAdd",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1406,
+        "anchor": "help-forceadd"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-187",
+      "syntax": "SetForceAdd 3",
+      "normalized": "setforceadd 3",
+      "argument_hint": "",
+      "category": "ForceAdd",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1408,
+        "anchor": "help-forceadd"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-188",
+      "syntax": "ForceAddTime 30",
+      "normalized": "forceaddtime 30",
+      "argument_hint": "",
+      "category": "ForceAdd",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1410,
+        "anchor": "help-forceadd"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-189",
+      "syntax": "ForceAddTime off",
+      "normalized": "forceaddtime off",
+      "argument_hint": "",
+      "category": "ForceAdd",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1412,
+        "anchor": "help-forceadd"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-190",
+      "syntax": "SetForceAddText",
+      "normalized": "setforceaddtext",
+      "argument_hint": "",
+      "category": "ForceAdd",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1414,
+        "anchor": "help-forceadd"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-191",
+      "syntax": "DelForceAddText",
+      "normalized": "delforceaddtext",
+      "argument_hint": "",
+      "category": "ForceAdd",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1416,
+        "anchor": "help-forceadd"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-192",
+      "syntax": "ForceAddStatus All",
+      "normalized": "forceaddstatus all",
+      "argument_hint": "",
+      "category": "ForceAdd",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1418,
+        "anchor": "help-forceadd"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-193",
+      "syntax": "ForceAddStatus New",
+      "normalized": "forceaddstatus new",
+      "argument_hint": "",
+      "category": "ForceAdd",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1420,
+        "anchor": "help-forceadd"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-194",
+      "syntax": "CleanForceAdd",
+      "normalized": "cleanforceadd",
+      "argument_hint": "",
+      "category": "ForceAdd",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1422,
+        "anchor": "help-forceadd"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-195",
+      "syntax": "Stats",
+      "normalized": "stats",
+      "argument_hint": "",
+      "category": "statistics",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1440,
+        "anchor": "help-statistics"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-196",
+      "syntax": "AddStats",
+      "normalized": "addstats",
+      "argument_hint": "",
+      "category": "statistics",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1442,
+        "anchor": "help-statistics"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-197",
+      "syntax": "RankStats",
+      "normalized": "rankstats",
+      "argument_hint": "",
+      "category": "statistics",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1444,
+        "anchor": "help-statistics"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-198",
+      "syntax": "Stats 30",
+      "normalized": "stats 30",
+      "argument_hint": "",
+      "category": "statistics",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1446,
+        "anchor": "help-statistics"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-199",
+      "syntax": "TotalStats",
+      "normalized": "totalstats",
+      "argument_hint": "",
+      "category": "statistics",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1448,
+        "anchor": "help-statistics"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-200",
+      "syntax": "WeeklyStats",
+      "normalized": "weeklystats",
+      "argument_hint": "",
+      "category": "statistics",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1450,
+        "anchor": "help-statistics"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-201",
+      "syntax": "UserStats",
+      "normalized": "userstats",
+      "argument_hint": "replying to a message",
+      "category": "statistics",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1452,
+        "anchor": "help-statistics"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-202",
+      "syntax": "SetAutoStats",
+      "normalized": "setautostats",
+      "argument_hint": "",
+      "category": "statistics",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1454,
+        "anchor": "help-statistics"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-203",
+      "syntax": "RemAutoStats",
+      "normalized": "remautostats",
+      "argument_hint": "",
+      "category": "statistics",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1456,
+        "anchor": "help-statistics"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-204",
+      "syntax": "StatsStatus",
+      "normalized": "statsstatus",
+      "argument_hint": "",
+      "category": "statistics",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1458,
+        "anchor": "help-statistics"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-205",
+      "syntax": "ForceJoin on",
+      "normalized": "forcejoin on",
+      "argument_hint": "",
+      "category": "ForceJoin",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1478,
+        "anchor": "help-forcejoin"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-206",
+      "syntax": "ForceJoin off",
+      "normalized": "forcejoin off",
+      "argument_hint": "",
+      "category": "ForceJoin",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1480,
+        "anchor": "help-forcejoin"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-207",
+      "syntax": "SetForceJoinText",
+      "normalized": "setforcejointext",
+      "argument_hint": "",
+      "category": "ForceJoin",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1482,
+        "anchor": "help-forcejoin"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-208",
+      "syntax": "DelForceJoinText",
+      "normalized": "delforcejointext",
+      "argument_hint": "",
+      "category": "ForceJoin",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1484,
+        "anchor": "help-forcejoin"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-209",
+      "syntax": "ForceJoinStatus",
+      "normalized": "forcejoinstatus",
+      "argument_hint": "",
+      "category": "ForceJoin",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1486,
+        "anchor": "help-forcejoin"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-210",
+      "syntax": "SetAnswer",
+      "normalized": "setanswer",
+      "argument_hint": "",
+      "category": "Auto-Answer",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1509,
+        "anchor": "help-auto-answer"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-211",
+      "syntax": "AnswerList",
+      "normalized": "answerlist",
+      "argument_hint": "",
+      "category": "Auto-Answer",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1511,
+        "anchor": "help-auto-answer"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-212",
+      "syntax": "Clean AnswerList",
+      "normalized": "clean answerlist",
+      "argument_hint": "",
+      "category": "Auto-Answer",
+      "topic": "Deleted",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1513,
+        "anchor": "help-auto-answer"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-213",
+      "syntax": "font",
+      "normalized": "font",
+      "argument_hint": "text",
+      "category": "Fun & Utilize",
+      "topic": "Font",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1531,
+        "anchor": "help-fun-utilize-font"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-214",
+      "syntax": "news",
+      "normalized": "news",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "News",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1543,
+        "anchor": "help-fun-utilize-news"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-215",
+      "syntax": "echo",
+      "normalized": "echo",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Echo",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1574,
+        "anchor": "help-fun-utilize-echo"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-216",
+      "syntax": "time",
+      "normalized": "time",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Time",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1586,
+        "anchor": "help-fun-utilize-time"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-217",
+      "syntax": "date",
+      "normalized": "date",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Calendar",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1598,
+        "anchor": "help-fun-utilize-calendar"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-218",
+      "syntax": "bio",
+      "normalized": "bio",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Bio",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1610,
+        "anchor": "help-fun-utilize-bio"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-219",
+      "syntax": "bio",
+      "normalized": "bio",
+      "argument_hint": "word",
+      "category": "Fun & Utilize",
+      "topic": "Bio",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1612,
+        "anchor": "help-fun-utilize-bio"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-220",
+      "syntax": "fortune telling",
+      "normalized": "fortune telling",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Fortune",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1624,
+        "anchor": "help-fun-utilize-fortune"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-221",
+      "syntax": "AddSticker",
+      "normalized": "addsticker",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Create sticker pack",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1658,
+        "anchor": "help-fun-utilize-create-sticker-pack"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-222",
+      "syntax": "DelSticker",
+      "normalized": "delsticker",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Create sticker pack",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1660,
+        "anchor": "help-fun-utilize-create-sticker-pack"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-223",
+      "syntax": "CreatePack",
+      "normalized": "createpack",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Create sticker pack",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1662,
+        "anchor": "help-fun-utilize-create-sticker-pack"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-224",
+      "syntax": "DelPack",
+      "normalized": "delpack",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Create sticker pack",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1664,
+        "anchor": "help-fun-utilize-create-sticker-pack"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-225",
+      "syntax": "PackList",
+      "normalized": "packlist",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Create sticker pack",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1666,
+        "anchor": "help-fun-utilize-create-sticker-pack"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-226",
+      "syntax": "ToPhoto",
+      "normalized": "tophoto",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Create sticker pack",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1668,
+        "anchor": "help-fun-utilize-create-sticker-pack"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-227",
+      "syntax": "ToSticker",
+      "normalized": "tosticker",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Create sticker pack",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1670,
+        "anchor": "help-fun-utilize-create-sticker-pack"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-228",
+      "syntax": "ToGIF",
+      "normalized": "togif",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Create sticker pack",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1672,
+        "anchor": "help-fun-utilize-create-sticker-pack"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-229",
+      "syntax": "poem",
+      "normalized": "poem",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Poem",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1687,
+        "anchor": "help-fun-utilize-poem"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-230",
+      "syntax": "joke",
+      "normalized": "joke",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Joke",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1699,
+        "anchor": "help-fun-utilize-joke"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-231",
+      "syntax": "azan",
+      "normalized": "azan",
+      "argument_hint": "city name",
+      "category": "Fun & Utilize",
+      "topic": "Azan",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1714,
+        "anchor": "help-fun-utilize-azan"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-232",
+      "syntax": "currency",
+      "normalized": "currency",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Currency",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1726,
+        "anchor": "help-fun-utilize-currency"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-233",
+      "syntax": "id",
+      "normalized": "id",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "ID",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1745,
+        "anchor": "help-fun-utilize-id"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-234",
+      "syntax": "tr",
+      "normalized": "tr",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Translate",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1773,
+        "anchor": "help-fun-utilize-translate"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-235",
+      "syntax": "info",
+      "normalized": "info",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Information",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1785,
+        "anchor": "help-fun-utilize-information"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-236",
+      "syntax": "JoinDate",
+      "normalized": "joindate",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Join date",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1797,
+        "anchor": "help-fun-utilize-join-date"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-237",
+      "syntax": "Nickname",
+      "normalized": "nickname",
+      "argument_hint": "add reply to get the Nickname",
+      "category": "Fun & Utilize",
+      "topic": "Nickname",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1815,
+        "anchor": "help-fun-utilize-nickname"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-238",
+      "syntax": "SetNickname {Nickname}",
+      "normalized": "setnickname {nickname}",
+      "argument_hint": "add reply to set Nickname",
+      "category": "Fun & Utilize",
+      "topic": "Nickname",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1817,
+        "anchor": "help-fun-utilize-nickname"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-239",
+      "syntax": "DelNickname",
+      "normalized": "delnickname",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Nickname",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1819,
+        "anchor": "help-fun-utilize-nickname"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-240",
+      "syntax": "NicknameList",
+      "normalized": "nicknamelist",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Nickname",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1821,
+        "anchor": "help-fun-utilize-nickname"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-241",
+      "syntax": "Clean Nicknames",
+      "normalized": "clean nicknames",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Nickname",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1823,
+        "anchor": "help-fun-utilize-nickname"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-242",
+      "syntax": "Tag",
+      "normalized": "tag",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Tag",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1833,
+        "anchor": "help-fun-utilize-tag"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-243",
+      "syntax": "Asl",
+      "normalized": "asl",
+      "argument_hint": "get asl",
+      "category": "Fun & Utilize",
+      "topic": "ASL",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1847,
+        "anchor": "help-fun-utilize-asl"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-244",
+      "syntax": "MyAsl",
+      "normalized": "myasl",
+      "argument_hint": "get my asl",
+      "category": "Fun & Utilize",
+      "topic": "ASL",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1849,
+        "anchor": "help-fun-utilize-asl"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-245",
+      "syntax": "SetAsl",
+      "normalized": "setasl",
+      "argument_hint": "set asl",
+      "category": "Fun & Utilize",
+      "topic": "ASL",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1851,
+        "anchor": "help-fun-utilize-asl"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-246",
+      "syntax": "DelAsl",
+      "normalized": "delasl",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "ASL",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1853,
+        "anchor": "help-fun-utilize-asl"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-247",
+      "syntax": "SetGlobalAsl",
+      "normalized": "setglobalasl",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "ASL",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1855,
+        "anchor": "help-fun-utilize-asl"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-248",
+      "syntax": "Rules",
+      "normalized": "rules",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Rules",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1865,
+        "anchor": "help-fun-utilize-rules"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-249",
+      "syntax": "SetRules",
+      "normalized": "setrules",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Rules",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1867,
+        "anchor": "help-fun-utilize-rules"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-250",
+      "syntax": "DelRules",
+      "normalized": "delrules",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Rules",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1869,
+        "anchor": "help-fun-utilize-rules"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-251",
+      "syntax": "getmeans",
+      "normalized": "getmeans",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Meaning",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1885,
+        "anchor": "help-fun-utilize-meaning"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-252",
+      "syntax": "getpro",
+      "normalized": "getpro",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Profile",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1901,
+        "anchor": "help-fun-utilize-profile"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-253",
+      "syntax": "Link",
+      "normalized": "link",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Group link",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1911,
+        "anchor": "help-fun-utilize-group-link"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-254",
+      "syntax": "SetLink",
+      "normalized": "setlink",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Group link",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1913,
+        "anchor": "help-fun-utilize-group-link"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-255",
+      "syntax": "DelLink",
+      "normalized": "dellink",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Group link",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1915,
+        "anchor": "help-fun-utilize-group-link"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-256",
+      "syntax": "CreateLink",
+      "normalized": "createlink",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Group link",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1917,
+        "anchor": "help-fun-utilize-group-link"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-257",
+      "syntax": "Pin",
+      "normalized": "pin",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Pin",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1929,
+        "anchor": "help-fun-utilize-pin"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-258",
+      "syntax": "Unpin",
+      "normalized": "unpin",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Pin",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1931,
+        "anchor": "help-fun-utilize-pin"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-259",
+      "syntax": "Weather",
+      "normalized": "weather",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Weather",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1955,
+        "anchor": "help-fun-utilize-weather"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    },
+    {
+      "id": "CMD-260",
+      "syntax": "SetPhoto",
+      "normalized": "setphoto",
+      "argument_hint": "",
+      "category": "Fun & Utilize",
+      "topic": "Set photo",
+      "source": {
+        "path": "sources/command_detail.md",
+        "line": 1971,
+        "anchor": "help-fun-utilize-set-photo"
+      },
+      "status": "PENDING_IMPLEMENTATION"
+    }
+  ],
+  "note": "Exact documented variants and duplicate contexts retained. IDs are local to simplified V1, not legacy service catalog. Status is not feature acceptance."
+}

@@ -1,0 +1,188 @@
+// Command tgm runs the monolith, migrations, and local operational probes.
+package main
+
+import (
+	"context"
+	"errors"
+	"groupmanager/internal/app"
+	"groupmanager/internal/checker"
+	"groupmanager/internal/commands"
+	"groupmanager/internal/config"
+	"groupmanager/internal/engagement"
+	"groupmanager/internal/policy"
+	"groupmanager/internal/redisstate"
+	"groupmanager/internal/store"
+	"groupmanager/internal/telegram"
+	"groupmanager/internal/telemetry"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+func main() {
+	if e := run(); e != nil {
+		l := telemetry.Logger(os.Stderr, "INFO")
+		telemetry.Event(context.Background(), l, slog.LevelError, "application.failed", safeCode(e))
+		os.Exit(1)
+	}
+}
+func safeCode(e error) string {
+	switch {
+	case errors.Is(e, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(e, context.Canceled):
+		return "cancelled"
+	}
+	return "startup_or_operation_failed"
+}
+func run() error {
+	mode := "serve"
+	if len(os.Args) > 1 {
+		mode = os.Args[1]
+	}
+	if mode == "healthcheck" {
+		c := &http.Client{Timeout: 2 * time.Second}
+		resp, e := c.Get("http://127.0.0.1:8080/health/live")
+		if e != nil {
+			return errors.New("liveness unavailable")
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			return errors.New("liveness unavailable")
+		}
+		return nil
+	}
+	if mode != "serve" && mode != "migrate" && mode != "telegram-check" && mode != "webhook-set" {
+		return errors.New("unknown command")
+	}
+	c, e := config.Load(mode)
+	if e != nil {
+		return e
+	}
+	logger := telemetry.Logger(os.Stdout, c.LogLevel)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if mode == "migrate" {
+		mctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		if e = store.Migrate(mctx, c.MigrationDatabaseURL); e != nil {
+			return e
+		}
+		telemetry.Event(ctx, logger, slog.LevelInfo, "database.migrated", "")
+		return nil
+	}
+	prefix, _, _ := strings.Cut(c.BotToken, ":")
+	id, e := strconv.ParseInt(prefix, 10, 64)
+	if e != nil || id != c.BotID {
+		return errors.New("BOT_ID does not match token identity")
+	}
+	api := telegram.New(c.BotToken, c.TelegramBaseURL)
+	defer api.Close()
+	if mode == "telegram-check" {
+		var me struct {
+			ID       int64  `json:"id"`
+			Username string `json:"username"`
+		}
+		if e = api.Get(ctx, "getMe", map[string]any{}, &me); e != nil {
+			return e
+		}
+		if me.ID != c.BotID {
+			return errors.New("Telegram identity mismatch")
+		}
+		telemetry.Event(ctx, logger, slog.LevelInfo, "telegram.identity.verified", "", slog.Int64("bot_id", me.ID))
+		return nil
+	}
+	if mode == "webhook-set" {
+		endpoint := os.Getenv("PUBLIC_WEBHOOK_URL")
+		if !strings.HasPrefix(endpoint, "https://") {
+			return errors.New("PUBLIC_WEBHOOK_URL requires HTTPS")
+		}
+		result := api.Call(ctx, "setWebhook", map[string]any{"url": endpoint, "secret_token": c.WebhookSecret, "allowed_updates": []string{"message", "edited_message", "callback_query", "chat_member", "my_chat_member"}})
+		if result.Status != "SUCCEEDED" {
+			return errors.New(result.ErrorCode)
+		}
+		telemetry.Event(ctx, logger, slog.LevelInfo, "telegram.webhook.configured", "")
+		return nil
+	}
+	startup, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	db, e := store.Open(startup, c.DatabaseURL, int32(c.DBPoolSize))
+	if e != nil {
+		return e
+	}
+	defer db.Close()
+	db.MaxPending = int64(c.MaxPending)
+	if e = db.CheckRuntime(startup); e != nil {
+		return e
+	}
+	if e = db.EnsureBot(startup, c.BotID, ""); e != nil {
+		return e
+	}
+	metrics := &telemetry.Metrics{}
+	redisstate.ConfigureLogging(logger, metrics)
+	redis := redisstate.New(c.RedisAddr, c.RedisUser, c.RedisPassword, c.RedisPoolSize)
+	defer redis.Close()
+	if e = redis.Ping(startup); e != nil {
+		return e
+	}
+	registry := checker.NewRegistry()
+	manager := &policy.Manager{Store: db, Redis: redis, Registry: registry, BotID: c.BotID, Logger: logger, Metrics: metrics}
+	if e = manager.Reconcile(startup); e != nil {
+		return e
+	}
+	command := &commands.Engine{Store: db, Redis: redis, Snapshots: registry, Telegram: api, BotID: c.BotID, Activate: manager.Refresh}
+	runtime := &app.Runtime{Store: db, Snapshots: registry, Checker: &checker.Engine{Provider: registry, Counters: redis}, Policies: manager, Telegram: api, Engagement: &engagement.Service{Redis: redis}, Logger: logger, Metrics: metrics, BotID: c.BotID, Workers: c.Workers, Commands: func(ctx context.Context, u telegram.Update) (bool, []store.Action, []store.Job, error) {
+		v, e := command.Handle(ctx, u)
+		return v.Handled, v.Actions, v.Jobs, e
+	}}
+	dependencies := func(parent context.Context) map[string]bool {
+		dctx, done := context.WithTimeout(parent, time.Second)
+		defer done()
+		return map[string]bool{"postgres": db.Ping(dctx) == nil, "redis": redis.Ping(dctx) == nil, "snapshots": manager.Ready()}
+	}
+	h := &app.HTTP{Inbox: db, BotID: c.BotID, Secret: c.WebhookSecret, Logger: logger, Metrics: metrics, Dependencies: dependencies, Ready: func(parent context.Context) bool {
+		v := dependencies(parent)
+		return v["postgres"] && v["redis"] && v["snapshots"]
+	}}
+	server := &http.Server{Addr: c.HTTPAddr, Handler: h.Handler(), ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelError)}
+	workers, wcancel := context.WithCancel(context.Background())
+	defer wcancel()
+	workerDone := make(chan struct{})
+	go func() { runtime.Run(workers); close(workerDone) }()
+	policyDone := make(chan struct{})
+	go func() { manager.Run(workers, c.ReconcileInterval); close(policyDone) }()
+	serverDone := make(chan error, 1)
+	go func() { serverDone <- server.ListenAndServe() }()
+	telemetry.Event(ctx, logger, slog.LevelInfo, "application.started", "", slog.Int64("bot_id", c.BotID))
+	select {
+	case e = <-serverDone:
+		if !errors.Is(e, http.ErrServerClosed) {
+			wcancel()
+			return e
+		}
+	case <-ctx.Done():
+	}
+	shutdown, done := context.WithTimeout(context.Background(), c.ShutdownTimeout)
+	defer done()
+	e = server.Shutdown(shutdown)
+	wcancel()
+	select {
+	case <-workerDone:
+	case <-shutdown.Done():
+		return shutdown.Err()
+	}
+	select {
+	case <-policyDone:
+	case <-shutdown.Done():
+		return shutdown.Err()
+	}
+	telemetry.Event(context.Background(), logger, slog.LevelInfo, "application.stopped", "")
+	return e
+}
+
+// Keep no credentials, unrestricted payloads, or raw dependency errors in logs.

@@ -1,0 +1,14 @@
+CREATE SCHEMA telegram;
+CREATE TABLE telegram.webhook_states(bot_id bigint PRIMARY KEY REFERENCES platform.bot_accounts,configured_url text,allowed_updates jsonb NOT NULL DEFAULT '[]',pending_update_count bigint NOT NULL DEFAULT 0 CHECK(pending_update_count>=0),last_error_at timestamptz,last_error_code text,updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE telegram.update_inbox (
+ bot_id bigint NOT NULL REFERENCES platform.bot_accounts,update_id bigint NOT NULL CHECK(update_id>=0),tenant_chat_id bigint,update_type text NOT NULL DEFAULT 'UPDATE',payload jsonb,processing_status text NOT NULL DEFAULT 'PENDING' CHECK(processing_status IN ('PENDING','PROCESSING','RETRYABLE_FAILURE','PROCESSED','PERMANENT_FAILURE')),attempt_count integer NOT NULL DEFAULT 0 CHECK(attempt_count>=0),next_attempt_at timestamptz NOT NULL DEFAULT now(),lease_owner text,lease_token uuid,lease_until timestamptz,received_at timestamptz NOT NULL DEFAULT now(),processed_at timestamptz,payload_purged_at timestamptz,last_error_code text,PRIMARY KEY(bot_id,update_id)
+);
+CREATE INDEX inbox_pending ON telegram.update_inbox(next_attempt_at,received_at) WHERE processing_status IN ('PENDING','RETRYABLE_FAILURE','PROCESSING');
+CREATE INDEX inbox_group_order ON telegram.update_inbox(bot_id,tenant_chat_id,update_id) WHERE processing_status IN ('PENDING','RETRYABLE_FAILURE','PROCESSING');
+CREATE TABLE telegram.action_jobs (
+ action_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),bot_id bigint NOT NULL REFERENCES platform.bot_accounts,chat_id bigint,user_id bigint REFERENCES identity.users,enforcement_action_id uuid,action_type text NOT NULL,payload jsonb NOT NULL,idempotency_key text NOT NULL UNIQUE,status text NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','PROCESSING','RETRYABLE_FAILURE','SUCCEEDED','PERMANENT_FAILURE','CANCELLED','UNKNOWN')),safe_retry boolean NOT NULL DEFAULT false,attempts integer NOT NULL DEFAULT 0 CHECK(attempts>=0),next_attempt_at timestamptz NOT NULL DEFAULT now(),lease_owner text,lease_token uuid,lease_until timestamptz,requested_at timestamptz NOT NULL DEFAULT now(),completed_at timestamptz,last_error_code text,FOREIGN KEY(enforcement_action_id,bot_id,chat_id) REFERENCES moderation.enforcement_actions(action_id,bot_id,chat_id)
+);
+CREATE INDEX actions_pending ON telegram.action_jobs(next_attempt_at,requested_at) WHERE status IN ('PENDING','PROCESSING','RETRYABLE_FAILURE');
+CREATE TABLE telegram.action_attempts (
+ action_id uuid NOT NULL REFERENCES telegram.action_jobs,attempt_no integer NOT NULL CHECK(attempt_no>0),started_at timestamptz NOT NULL DEFAULT now(),completed_at timestamptz,outcome text NOT NULL DEFAULT 'STARTED' CHECK(outcome IN ('STARTED','SUCCEEDED','RETRYABLE_FAILURE','PERMANENT_FAILURE','UNKNOWN')),telegram_error_code integer,error_code text,PRIMARY KEY(action_id,attempt_no)
+);

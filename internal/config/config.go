@@ -1,0 +1,91 @@
+// Package config loads validated configuration without exposing secret values.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Config struct {
+	HTTPAddr, DatabaseURL, MigrationDatabaseURL    string
+	RedisAddr, RedisUser, RedisPassword            string
+	BotToken, WebhookSecret, TelegramBaseURL       string
+	BotID                                          int64
+	Workers, DBPoolSize, RedisPoolSize, MaxPending int
+	ShutdownTimeout, ReconcileInterval             time.Duration
+	LogLevel                                       string
+}
+
+func Value(name string) (string, error) {
+	v, f := os.Getenv(name), os.Getenv(name+"_FILE")
+	if v != "" && f != "" {
+		return "", fmt.Errorf("configure only %s or its file", name)
+	}
+	if f != "" {
+		b, e := os.ReadFile(f)
+		if e != nil {
+			return "", fmt.Errorf("cannot read %s file", name)
+		}
+		v = strings.TrimSpace(string(b))
+	}
+	return v, nil
+}
+func Load(mode string) (Config, error) {
+	c := Config{HTTPAddr: ":8080", RedisAddr: "redis:6379", TelegramBaseURL: "https://api.telegram.org", Workers: 4, DBPoolSize: 20, RedisPoolSize: 10, MaxPending: 100000, ShutdownTimeout: 30 * time.Second, ReconcileInterval: 5 * time.Second, LogLevel: "INFO"}
+	for k, p := range map[string]*string{"HTTP_ADDR": &c.HTTPAddr, "DATABASE_URL": &c.DatabaseURL, "MIGRATION_DATABASE_URL": &c.MigrationDatabaseURL, "REDIS_ADDR": &c.RedisAddr, "REDIS_USER": &c.RedisUser, "REDIS_PASSWORD": &c.RedisPassword, "BOT_TOKEN": &c.BotToken, "WEBHOOK_SECRET": &c.WebhookSecret, "TELEGRAM_BASE_URL": &c.TelegramBaseURL, "LOG_LEVEL": &c.LogLevel} {
+		v, e := Value(k)
+		if e != nil {
+			return c, e
+		}
+		if v != "" {
+			*p = v
+		}
+	}
+	for k, p := range map[string]*int{"WORKERS": &c.Workers, "DB_POOL_SIZE": &c.DBPoolSize, "REDIS_POOL_SIZE": &c.RedisPoolSize, "MAX_PENDING_UPDATES": &c.MaxPending} {
+		if v := os.Getenv(k); v != "" {
+			n, e := strconv.Atoi(v)
+			if e != nil || n < 1 || n > 1000000 {
+				return c, fmt.Errorf("invalid %s", k)
+			}
+			*p = n
+		}
+	}
+	if v := os.Getenv("BOT_ID"); v != "" {
+		n, e := strconv.ParseInt(v, 10, 64)
+		if e != nil || n <= 0 {
+			return c, errors.New("invalid BOT_ID")
+		}
+		c.BotID = n
+	}
+	if c.MigrationDatabaseURL == "" {
+		c.MigrationDatabaseURL = c.DatabaseURL
+	}
+	if mode == "migrate" {
+		if c.MigrationDatabaseURL == "" {
+			return c, errors.New("MIGRATION_DATABASE_URL is required")
+		}
+		return c, nil
+	}
+	if c.DatabaseURL == "" || c.BotToken == "" || c.BotID == 0 || len(c.WebhookSecret) < 16 {
+		return c, errors.New("DATABASE_URL, BOT_TOKEN, positive BOT_ID and WEBHOOK_SECRET (16+ characters) required")
+	}
+	if strings.ContainsAny(c.WebhookSecret, "\r\n ") || strings.ContainsAny(c.BotToken, "\r\n ") {
+		return c, errors.New("invalid Telegram secret format")
+	}
+	if c.Workers > 128 || c.DBPoolSize > 1000 || c.RedisPoolSize > 1000 {
+		return c, errors.New("configured concurrency exceeds supported bound")
+	}
+	u, e := url.Parse(c.TelegramBaseURL)
+	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))) {
+		return c, errors.New("TELEGRAM_BASE_URL requires HTTPS (loopback HTTP allowed for tests)")
+	}
+	if c.LogLevel != "INFO" && c.LogLevel != "WARN" && c.LogLevel != "ERROR" && c.LogLevel != "DEBUG" {
+		return c, errors.New("invalid LOG_LEVEL")
+	}
+	return c, nil
+}

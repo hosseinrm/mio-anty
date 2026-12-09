@@ -1,0 +1,199 @@
+{
+  "SchemaVersion": 2,
+  "Trivy": {
+    "Version": "0.77.0"
+  },
+  "ReportID": "01a25b1f-1ab1-7606-b311-e4d434bd4430",
+  "CreatedAt": "2026-12-09T14:04:54.833398156Z",
+  "ArtifactName": "/workspace",
+  "ArtifactType": "filesystem",
+  "Results": [
+    {
+      "Target": "go.mod",
+      "Class": "lang-pkgs",
+      "Type": "gomod",
+      "Packages": [
+        {
+          "ID": "groupmanager",
+          "Name": "groupmanager",
+          "Identifier": {
+            "PURL": "pkg:golang/groupmanager",
+            "UID": "b76e42bb0f8e7809"
+          },
+          "Relationship": "root",
+          "DependsOn": [
+            "github.com/jackc/pgx/v5@v5.13.0",
+            "github.com/redis/go-redis/v9@v9.17.3",
+            "golang.org/x/text@v0.41.0",
+            "github.com/cespare/xxhash/v2@v2.3.0",
+            "github.com/dgryski/go-rendezvous@v0.0.0-20200823014737-9f7001d12a5f",
+            "github.com/jackc/pgpassfile@v1.0.0",
+            "github.com/jackc/pgservicefile@v0.0.0-20240606120523-5a60cdf6a761",
+            "github.com/jackc/puddle/v2@v2.2.3",
+            "golang.org/x/sync@v0.22.0"
+          ],
+          "AnalyzedBy": "gomod"
+        },
+        {
+          "ID": "github.com/jackc/pgx/v5@v5.13.0",
+          "Name": "github.com/jackc/pgx/v5",
+          "Identifier": {
+            "PURL": "pkg:golang/github.com/jackc/pgx/v5@v5.13.0",
+            "UID": "865f23530d655924"
+          },
+          "Version": "v5.13.0",
+          "Relationship": "direct",
+          "Digests": [
+            {
+              "Digest": "sha256:1e5d3c93ae26694d27ad1c955046f00a72bafe04f412132bb40a811f3f7f800e",
+              "Source": "go-module-h1"
+            }
+          ],
+          "AnalyzedBy": "gomod"
+        },
+        {
+          "ID": "github.com/redis/go-redis/v9@v9.17.3",
+          "Name": "github.com/redis/go-redis/v9",
+          "Identifier": {
+            "PURL": "pkg:golang/github.com/redis/go-redis/v9@v9.17.3",
+            "UID": "b668ffc7ba1910d4"
+          },
+          "Version": "v9.17.3",
+          "Relationship": "direct",
+          "Digests": [
+            {
+              "Digest": "sha256:7cddbd35d36b135ecab6d2b935d7f6d1bbaa7c367018d82852bf6a8e5d43431e",
+              "Source": "go-module-h1"
+            }
+          ],
+          "AnalyzedBy": "gomod"
+        },
+        {
+          "ID": "golang.org/x/text@v0.41.0",
+          "Name": "golang.org/x/text",
+          "Identifier": {
+            "PURL": "pkg:golang/golang.org/x/text@v0.41.0",
+            "UID": "e363569d93dea95b"
+          },
+          "Version": "v0.41.0",
+          "Relationship": "direct",
+          "Digests": [
+            {
+              "Digest": "sha256:bf3fec780d259d7f3b3ad86ed9fff42f6e11720ad70fdfd81534ae1a38f7ac7f",
+              "Source": "go-module-h1"
+            }
+          ],
+          "AnalyzedBy": "gomod"
+        },
+        {
+          "ID": "github.com/cespare/xxhash/v2@v2.3.0",
+          "Name": "github.com/cespare/xxhash/v2",
+          "Identifier": {
+            "PURL": "pkg:golang/github.com/cespare/xxhash/v2@v2.3.0",
+            "UID": "1179babd19160684"
+          },
+          "Version": "v2.3.0",
+          "Indirect": true,
+          "Relationship": "indirect",
+          "Digests": [
+            {
+              "Digest": "sha256:50bf35e7153d4aab059626f3ba08338d786883b6cbea85fd05b3599cbd9416fb",
+              "Source": "go-module-h1"
+            }
+          ],
+          "AnalyzedBy": "gomod"
+        },
+        {
+          "ID": "github.com/dgryski/go-rendezvous@v0.0.0-20200823014737-9f7001d12a5f",
+          "Name": "github.com/dgryski/go-rendezvous",
+          "Identifier": {
+            "PURL": "pkg:golang/github.com/dgryski/go-rendezvous@v0.0.0-20200823014737-9f7001d12a5f",
+            "UID": "5b760528ed585cf7"
+          },
+          "Version": "v0.0.0-20200823014737-9f7001d12a5f",
+          "Indirect": true,
+          "Relationship": "indirect",
+          "Digests": [
+            {
+              "Digest": "sha256:94ee160f817fad5342bb71ea10b95ed2388f2cb06cef471639db99a644b513bf",
+              "Source": "go-module-h1"
+            }
+          ],
+          "AnalyzedBy": "gomod"
+        },
+        {
+          "ID": "github.com/jackc/pgpassfile@v1.0.0",
+          "Name": "github.com/jackc/pgpassfile",
+          "Identifier": {
+            "PURL": "pkg:golang/github.com/jackc/pgpassfile@v1.0.0",
+            "UID": "69275026607caec"
+          },
+          "Version": "v1.0.0",
+          "Indirect": true,
+          "Relationship": "indirect",
+          "Digests": [
+            {
+              "Digest": "sha256:ffa1e6ab2d774acdb30aaeb655d346f2d335c1c867f338d218e049ea2729b083",
+              "Source": "go-module-h1"
+            }
+          ],
+          "AnalyzedBy": "gomod"
+        },
+        {
+          "ID": "github.com/jackc/pgservicefile@v0.0.0-20240606120523-5a60cdf6a761",
+          "Name": "github.com/jackc/pgservicefile",
+          "Identifier": {
+            "PURL": "pkg:golang/github.com/jackc/pgservicefile@v0.0.0-20240606120523-5a60cdf6a761",
+            "UID": "280e1f51fec0f305"
+          },
+          "Version": "v0.0.0-20240606120523-5a60cdf6a761",
+          "Indirect": true,
+          "Relationship": "indirect",
+          "Digests": [
+            {
+              "Digest": "sha256:882127a287bb525c0e418a4a16105a6cf322e1a3407e83833c414d8809c2971a",
+              "Source": "go-module-h1"
+            }
+          ],
+          "AnalyzedBy": "gomod"
+        },
+        {
+          "ID": "github.com/jackc/puddle/v2@v2.2.3",
+          "Name": "github.com/jackc/puddle/v2",
+          "Identifier": {
+            "PURL": "pkg:golang/github.com/jackc/puddle/v2@v2.2.3",
+            "UID": "88452195e6babbfc"
+          },
+          "Version": "v2.2.3",
+          "Indirect": true,
+          "Relationship": "indirect",
+          "Digests": [
+            {
+              "Digest": "sha256:7fc1e84442126f797978ef5ca0f80aed4de128b8561a890e155713865e63adaa",
+              "Source": "go-module-h1"
+            }
+          ],
+          "AnalyzedBy": "gomod"
+        },
+        {
+          "ID": "golang.org/x/sync@v0.22.0",
+          "Name": "golang.org/x/sync",
+          "Identifier": {
+            "PURL": "pkg:golang/golang.org/x/sync@v0.22.0",
+            "UID": "84bebfee9b744c7d"
+          },
+          "Version": "v0.22.0",
+          "Indirect": true,
+          "Relationship": "indirect",
+          "Digests": [
+            {
+              "Digest": "sha256:4998e96de2e6ac2938c614526453595b980551e09e1608de92f23ffa07d271e9",
+              "Source": "go-module-h1"
+            }
+          ],
+          "AnalyzedBy": "gomod"
+        }
+      ]
+    }
+  ]
+}

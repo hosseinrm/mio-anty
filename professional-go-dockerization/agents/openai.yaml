@@ -1,0 +1,14 @@
+interface:
+  display_name: Professional Go Dockerization
+  short_description: Build secure lightweight Linux AMD64 Go images
+  default_prompt: Use $professional-go-dockerization to produce and verify a lightweight
+    production image for my Go service on Linux AMD64 Intel-compatible servers.
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true

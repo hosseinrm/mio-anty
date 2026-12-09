@@ -1,0 +1,226 @@
+// Package redisstate is the sole adapter for shared, non-authoritative Redis state.
+package redisstate
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+	"groupmanager/internal/model"
+)
+
+const Channel = "tgm:v1:policy:changed"
+
+var ErrConflict = errors.New("runtime state conflict")
+var ErrSession = errors.New("invalid or expired session")
+
+type Client struct{ R *redis.Client }
+
+func New(addr, user, password string, pool int) *Client {
+	ensureLogging()
+	return &Client{redis.NewClient(&redis.Options{Addr: addr, Username: user, Password: password, PoolSize: pool, MinIdleConns: 1, DialTimeout: 2 * time.Second, ReadTimeout: 2 * time.Second, WriteTimeout: 2 * time.Second, MaxRetries: 0, DisableIdentity: true})}
+}
+func (c *Client) Close() error                   { return c.R.Close() }
+func (c *Client) Ping(ctx context.Context) error { return c.R.Ping(ctx).Err() }
+func prefix(s model.Scope) string                { return fmt.Sprintf("tgm:v1:policy:%d:%d", s.BotID, s.ChatID) }
+func RevisionKey(s model.Scope, rev int64) string {
+	return fmt.Sprintf("%s:revision:%020d", prefix(s), rev)
+}
+func ActiveKey(s model.Scope) string { return prefix(s) + ":active" }
+
+// Complete payload, pointer switch and notification are one Redis operation. Old
+// revisions expire after 24h; the active revision itself never expires.
+const publishScript = `
+local current=redis.call('GET',KEYS[1])
+if current and current>ARGV[1] then return 0 end
+local existing=redis.call('GET',KEYS[2])
+if existing and existing~=ARGV[2] then return redis.error_reply('IMMUTABLE_REVISION_CONFLICT') end
+if current==ARGV[1] and existing==ARGV[2] then return 1 end
+redis.call('SET',KEYS[2],ARGV[2])
+if current and current~=ARGV[1] then redis.call('PEXPIRE',ARGV[4]..current,86400000) end
+redis.call('SET',KEYS[1],ARGV[1])
+redis.call('PUBLISH',ARGV[3],ARGV[5])
+return 1`
+
+func (c *Client) Publish(ctx context.Context, p model.Policy) error {
+	if !p.Scope.Valid() || p.Revision < 1 || p.SchemaVersion != 1 {
+		return ErrConflict
+	}
+	h, e := p.Hash()
+	if e != nil || h != p.ContentHash {
+		return ErrConflict
+	}
+	b, e := json.Marshal(p)
+	if e != nil {
+		return e
+	}
+	n, e := c.R.Eval(ctx, publishScript, []string{ActiveKey(p.Scope), RevisionKey(p.Scope, p.Revision)}, fmt.Sprintf("%020d", p.Revision), string(b), Channel, prefix(p.Scope)+":revision:", fmt.Sprintf("%d:%d:%d", p.BotID, p.ChatID, p.Revision)).Int()
+	if e != nil {
+		return errors.New("Redis policy publication unavailable")
+	}
+	if n == 0 {
+		return ErrConflict
+	}
+	return nil
+}
+func (c *Client) Load(ctx context.Context, s model.Scope) (model.Policy, error) {
+	var p model.Policy
+	rev, e := c.R.Get(ctx, ActiveKey(s)).Result()
+	if e != nil {
+		return p, e
+	}
+	n, e := strconv.ParseInt(rev, 10, 64)
+	if e != nil {
+		return p, ErrConflict
+	}
+	b, e := c.R.Get(ctx, RevisionKey(s, n)).Bytes()
+	if e != nil {
+		return p, e
+	}
+	if e = json.Unmarshal(b, &p); e != nil {
+		return p, ErrConflict
+	}
+	h, e := p.Hash()
+	if e != nil || p.Scope != s || p.Revision != n || p.ContentHash != h {
+		return p, ErrConflict
+	}
+	return p, nil
+}
+
+// Redis TIME avoids client clock skew. A sorted set deduplicates durable inbox
+// retries by update ID. Expiration bounds both cardinality and lifetime.
+const counterScript = `
+local t=redis.call('TIME')
+local now=t[1]*1000+math.floor(t[2]/1000)
+redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',now-ARGV[1])
+redis.call('ZADD',KEYS[1],'NX',now,ARGV[2])
+redis.call('PEXPIRE',KEYS[1],ARGV[1])
+return redis.call('ZCARD',KEYS[1])`
+
+func (c *Client) Increment(ctx context.Context, s model.Scope, user int64, kind string, rev int64, window time.Duration, event int64) (int64, error) {
+	if !s.Valid() || user < 1 || rev < 1 || event < 0 || (kind != "flood" && kind != "limit") || window < time.Millisecond || window > 30*24*time.Hour {
+		return 0, ErrConflict
+	}
+	key := fmt.Sprintf("tgm:v1:counter:%d:%d:%d:%s:%d", s.BotID, s.ChatID, user, kind, rev)
+	n, e := c.R.Eval(ctx, counterScript, []string{key}, window.Milliseconds(), event).Int64()
+	if e != nil {
+		return 0, errors.New("Redis counter unavailable")
+	}
+	return n, nil
+}
+func (c *Client) Cooldown(ctx context.Context, s model.Scope, trigger string, d time.Duration) (bool, error) {
+	if !s.Valid() || len(trigger) > 64 || d < time.Second || d > 24*time.Hour {
+		return false, ErrConflict
+	}
+	return c.R.SetNX(ctx, fmt.Sprintf("tgm:v1:cooldown:%d:%d:%s", s.BotID, s.ChatID, trigger), "1", d).Result()
+}
+
+type Session struct {
+	model.Scope
+	ID            string          `json:"id"`
+	UserID        int64           `json:"user_id"`
+	ContextChatID int64           `json:"context_chat_id"`
+	Version       int             `json:"version"`
+	Kind          string          `json:"kind"`
+	Step          string          `json:"step"`
+	Data          json.RawMessage `json:"data,omitempty"`
+	ExpiresAt     time.Time       `json:"expires_at"`
+}
+
+func sessionIndex(bot, user, contextChat int64) string {
+	return fmt.Sprintf("tgm:v1:session-index:%d:%d:%d", bot, user, contextChat)
+}
+func sessionKey(s Session) string {
+	return fmt.Sprintf("tgm:v1:session:%d:%d:%d:%d", s.BotID, s.ChatID, s.UserID, s.ContextChatID)
+}
+func Token() string {
+	var b [16]byte
+	if _, e := rand.Read(b[:]); e != nil {
+		panic("OS entropy unavailable")
+	}
+	return hex.EncodeToString(b[:])
+}
+
+const startSessionScript = `local old=redis.call('GET',KEYS[1]); if old then redis.call('DEL',old) end; redis.call('SET',KEYS[2],ARGV[1],'PX',ARGV[2]); redis.call('SET',KEYS[1],KEYS[2],'PX',ARGV[2]); return 1`
+
+func (c *Client) StartSession(ctx context.Context, s Session) (Session, error) {
+	if !s.Scope.Valid() || s.UserID < 1 || s.ContextChatID == 0 {
+		return s, ErrSession
+	}
+	s.ID = Token()
+	s.Version = 1
+	s.ExpiresAt = time.Now().UTC().Add(15 * time.Minute)
+	b, e := json.Marshal(s)
+	if e != nil {
+		return s, e
+	}
+	e = c.R.Eval(ctx, startSessionScript, []string{sessionIndex(s.BotID, s.UserID, s.ContextChatID), sessionKey(s)}, string(b), int64(15*time.Minute/time.Millisecond)).Err()
+	return s, e
+}
+func (c *Client) GetSession(ctx context.Context, bot, user, contextChat int64) (Session, error) {
+	var s Session
+	key, e := c.R.Get(ctx, sessionIndex(bot, user, contextChat)).Result()
+	if e != nil {
+		return s, ErrSession
+	}
+	b, e := c.R.Get(ctx, key).Bytes()
+	if e != nil {
+		return s, ErrSession
+	}
+	if e = json.Unmarshal(b, &s); e != nil || s.BotID != bot || s.UserID != user || s.ContextChatID != contextChat || !s.ExpiresAt.After(time.Now()) || sessionKey(s) != key {
+		return Session{}, ErrSession
+	}
+	return s, nil
+}
+
+const advanceScript = `local old=redis.call('GET',KEYS[1]);if not old then return 0 end;local s=cjson.decode(old);if s.id~=ARGV[1] or s.version~=tonumber(ARGV[2]) then return 0 end;redis.call('SET',KEYS[1],ARGV[3],'KEEPTTL');return 1`
+
+func (c *Client) Advance(ctx context.Context, s Session, step string, data json.RawMessage) (Session, error) {
+	old := s.Version
+	s.Version++
+	s.Step = step
+	s.Data = data
+	b, e := json.Marshal(s)
+	if e != nil {
+		return s, e
+	}
+	n, e := c.R.Eval(ctx, advanceScript, []string{sessionKey(s)}, s.ID, old, string(b)).Int()
+	if e != nil {
+		return s, e
+	}
+	if n != 1 {
+		return s, ErrSession
+	}
+	return s, nil
+}
+
+const endScript = `local old=redis.call('GET',KEYS[1]);if not old then return 0 end;local s=cjson.decode(old);if s.id~=ARGV[1] then return 0 end;redis.call('DEL',KEYS[1]);if redis.call('GET',KEYS[2])==KEYS[1] then redis.call('DEL',KEYS[2]) end;return 1`
+
+func (c *Client) EndSession(ctx context.Context, s Session) error {
+	n, e := c.R.Eval(ctx, endScript, []string{sessionKey(s), sessionIndex(s.BotID, s.UserID, s.ContextChatID)}, s.ID).Int()
+	if e != nil {
+		return e
+	}
+	if n != 1 {
+		return ErrSession
+	}
+	return nil
+}
+
+const cooldownScript = `local old=redis.call('GET',KEYS[1]);if old==ARGV[1] then return 1 end;if old then return 0 end;redis.call('SET',KEYS[1],ARGV[1],'PX',ARGV[2]);return 1`
+
+// CooldownFor lets the same durable update retry without losing its response if
+// the process died between reserving a cooldown and committing its action job.
+func (c *Client) CooldownFor(ctx context.Context, s model.Scope, trigger string, event int64, d time.Duration) (bool, error) {
+	if !s.Valid() || len(trigger) > 64 || d < time.Second || d > 24*time.Hour {
+		return false, ErrConflict
+	}
+	n, e := c.R.Eval(ctx, cooldownScript, []string{fmt.Sprintf("tgm:v1:cooldown:%d:%d:%s", s.BotID, s.ChatID, trigger)}, event, d.Milliseconds()).Int()
+	return n == 1, e
+}

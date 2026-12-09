@@ -1,0 +1,21 @@
+goos: linux
+goarch: amd64
+pkg: groupmanager/internal/checker
+cpu: 11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz
+BenchmarkNormalization-8          	  283128	      1088 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTextNormalization-8      	  304010	       883.1 ns/op	     960 B/op	       5 allocs/op
+BenchmarkSnapshotLookup-8         	17289205	        16.68 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPermissionEvaluation-8   	12120705	        24.74 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFilterMatchers/AC-10-8   	  127522	      2257 ns/op	     256 B/op	       1 allocs/op
+BenchmarkFilterMatchers/Contains-10-8         	  129074	      2197 ns/op	     256 B/op	       1 allocs/op
+BenchmarkFilterMatchers/AC-100-8              	   95284	      3083 ns/op	     256 B/op	       1 allocs/op
+BenchmarkFilterMatchers/Contains-100-8        	   99602	      2888 ns/op	     256 B/op	       1 allocs/op
+BenchmarkFilterMatchers/AC-1000-8             	   73698	      4104 ns/op	     256 B/op	       1 allocs/op
+BenchmarkFilterMatchers/Contains-1000-8       	   30080	      9567 ns/op	     256 B/op	       1 allocs/op
+BenchmarkCheckerExecution-8                   	  553402	       601.8 ns/op	     176 B/op	       3 allocs/op
+BenchmarkDecisionEngine-8                     	 2424896	       124.0 ns/op	     144 B/op	       1 allocs/op
+BenchmarkFullEvaluation-8                     	   66290	      4521 ns/op	      64 B/op	       1 allocs/op
+BenchmarkConcurrentEvaluation-8               	 1725706	       180.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSnapshotReplacement-8                	    1032	    309336 ns/op	  129321 B/op	     791 allocs/op
+PASS
+ok  	groupmanager/internal/checker	4.661s

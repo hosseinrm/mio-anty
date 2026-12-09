@@ -1,0 +1,7 @@
+CREATE SCHEMA automation;
+CREATE TABLE automation.scheduled_jobs (
+ job_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),bot_id bigint NOT NULL REFERENCES platform.bot_accounts,chat_id bigint,job_type text NOT NULL,payload jsonb NOT NULL DEFAULT '{}',run_at timestamptz NOT NULL,timezone text NOT NULL DEFAULT 'UTC',recurrence_spec jsonb,schedule_slot smallint CHECK(schedule_slot BETWEEN 1 AND 5),status text NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','PROCESSING','SUCCEEDED','RETRYABLE_FAILURE','PERMANENT_FAILURE','CANCELLED')),attempts integer NOT NULL DEFAULT 0 CHECK(attempts>=0),lease_owner text,lease_token uuid,lease_until timestamptz,idempotency_key text UNIQUE NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),FOREIGN KEY(bot_id,chat_id) REFERENCES platform.group_bot_assignments ON UPDATE CASCADE
+);
+CREATE INDEX due_jobs ON automation.scheduled_jobs(run_at) WHERE status IN ('PENDING','PROCESSING','RETRYABLE_FAILURE');
+CREATE UNIQUE INDEX schedule_slot_unique ON automation.scheduled_jobs(bot_id,chat_id,job_type,schedule_slot) WHERE schedule_slot IS NOT NULL AND status IN ('PENDING','PROCESSING','RETRYABLE_FAILURE');
+CREATE TABLE automation.job_executions(execution_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),job_id uuid NOT NULL REFERENCES automation.scheduled_jobs,execution_window text NOT NULL,started_at timestamptz NOT NULL DEFAULT now(),finished_at timestamptz,outcome text NOT NULL DEFAULT 'STARTED',error_code text,UNIQUE(job_id,execution_window));

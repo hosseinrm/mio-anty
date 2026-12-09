@@ -1,0 +1,18 @@
+# groupmanager/internal/commands
+internal/commands/engine.go:220:12: e.moderationCommand undefined (type *Engine has no field or method moderationCommand)
+internal/commands/engine.go:222:12: e.clean undefined (type *Engine has no field or method clean)
+internal/commands/engine.go:224:12: e.stats undefined (type *Engine has no field or method stats)
+internal/commands/engine.go:241:12: e.telegramUtility undefined (type *Engine has no field or method telegramUtility)
+FAIL	groupmanager/cmd/tgm [build failed]
+ok  	groupmanager/internal/app	0.009s
+ok  	groupmanager/internal/checker	0.012s
+FAIL	groupmanager/internal/commands [build failed]
+ok  	groupmanager/internal/config	(cached)
+ok  	groupmanager/internal/engagement	0.003s
+ok  	groupmanager/internal/model	0.003s
+?   	groupmanager/internal/policy	[no test files]
+ok  	groupmanager/internal/redisstate	(cached)
+ok  	groupmanager/internal/store	(cached)
+ok  	groupmanager/internal/telegram	0.008s
+ok  	groupmanager/internal/telemetry	(cached)
+FAIL

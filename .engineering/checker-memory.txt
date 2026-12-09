@@ -1,0 +1,5 @@
+=== RUN   TestSnapshotMemoryBaseline
+    baseline_linux_test.go:83: CHECKER_MEMORY_JSON={"measurements":[{"compile_elapsed_seconds":0.000924589,"filters_per_group":100,"groups":1,"heap_alloc_delta_bytes":101720,"heap_alloc_delta_bytes_per_group":101720,"members_per_group":100},{"compile_elapsed_seconds":0.099527071,"filters_per_group":100,"groups":100,"heap_alloc_delta_bytes":6476096,"heap_alloc_delta_bytes_per_group":64760.96,"members_per_group":100},{"compile_elapsed_seconds":0.298030537,"filters_per_group":100,"groups":500,"heap_alloc_delta_bytes":32170528,"heap_alloc_delta_bytes_per_group":64341.056,"members_per_group":100}],"note":"Synthetic resident snapshots after GC; includes policy maps and compiled matchers, no active inbox/network. Small samples include measurement noise; no capacity target."}
+--- PASS: TestSnapshotMemoryBaseline (0.47s)
+PASS
+ok  	groupmanager/internal/checker	0.492s

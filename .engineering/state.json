@@ -1,0 +1,170 @@
+{
+  "phase": "integrating_durable_processing_and_commands",
+  "completed_modules": [],
+  "in_progress_tasks": [
+    "M01 configuration and foundation",
+    "M02 migrations and repositories",
+    "M06 checker and immutable snapshots",
+    "M11 local deployment"
+  ],
+  "pending_tasks": [
+    "M03 Redis publication counters sessions",
+    "M04 durable ingress",
+    "M05 inbox workers",
+    "M07 commands and workflows",
+    "M08 action executor",
+    "M09 scheduler",
+    "M10 security observability",
+    "full quality gates"
+  ],
+  "blocked_tasks": [
+    {
+      "task": "Live Telegram end-to-end verification",
+      "reason": "No test bot token, creator-controlled test group, or public HTTPS ingress provided; use local synthetic Bot API server first."
+    }
+  ],
+  "files_created_or_modified": [
+    "go.sum",
+    "Software Requirements Specification (SRS).md",
+    "production_ready.md",
+    "Dockerfile",
+    "go.mod",
+    ".dockerignore",
+    "Content-Checker-Engine.md",
+    ".gitignore",
+    "database_schema.md",
+    "README.md",
+    "compose.yaml",
+    "architecture.md",
+    ".env.example",
+    "professional-backend-logging/SKILL.md",
+    "professional-backend-logging/README.md",
+    ".engineering/EXECUTION_LOG.md",
+    ".engineering/state.json",
+    ".engineering/reconciliation.md",
+    ".engineering/TASKS.md",
+    ".engineering/checker-contract.md",
+    ".engineering/command-catalog.json",
+    ".engineering/database-contract.md",
+    "professional-go-dockerization/SKILL.md",
+    "scripts/deploy.sh",
+    "scripts/ci.sh",
+    "scripts/smoke.sh",
+    "scripts/restore.sh",
+    "scripts/integration.sh",
+    "scripts/init-secrets.py",
+    "scripts/restore-test.sh",
+    "scripts/backup.sh",
+    "scripts/postgres-init.sh",
+    "scripts/__pycache__/init-secrets.cpython-314.pyc",
+    "professional-go-dockerization/agents/openai.yaml",
+    "professional-go-dockerization/references/validation-reporting.md",
+    "professional-go-dockerization/references/benchmark-methodology.md",
+    "professional-go-dockerization/references/supply-chain-security.md",
+    "professional-go-dockerization/references/runtime-hardening.md",
+    "professional-go-dockerization/references/migration-rollback.md",
+    "professional-go-dockerization/references/go-runtime-cgo.md",
+    "professional-go-dockerization/references/project-discovery.md",
+    "professional-go-dockerization/references/container-lifecycle.md",
+    "professional-go-dockerization/references/target-platform-compatibility.md",
+    "professional-go-dockerization/references/resource-efficiency.md",
+    "professional-go-dockerization/references/docker-build-optimization.md",
+    "professional-go-dockerization/references/base-image-selection.md",
+    "professional-go-dockerization/assets/icon.svg",
+    "professional-go-dockerization/scripts/verify_target.py",
+    "internal/config/config.go",
+    "internal/config/config_test.go",
+    "internal/telemetry/telemetry.go",
+    "internal/telemetry/telemetry_test.go",
+    "internal/policy/manager.go",
+    "internal/checker/registry.go",
+    "internal/checker/snapshot.go",
+    "internal/checker/filter.go",
+    "internal/app/http_test.go",
+    "internal/app/http.go",
+    "internal/redisstate/redis_integration_test.go",
+    "internal/redisstate/redis.go",
+    "internal/store/actions.go",
+    "internal/store/store.go",
+    "internal/store/inbox.go",
+    "internal/store/policy.go",
+    "internal/telegram/client.go",
+    "internal/telegram/client_test.go",
+    "internal/telegram/types.go",
+    "internal/model/model.go",
+    "internal/store/migrations/0011_content_permissions.sql",
+    "internal/store/migrations/0006_engagement.sql",
+    "internal/store/migrations/0001_platform.sql",
+    "internal/store/migrations/0008_analytics.sql",
+    "internal/store/migrations/0010_audit.sql",
+    "internal/store/migrations/0007_automation.sql",
+    "internal/store/migrations/0003_moderation.sql",
+    "internal/store/migrations/0004_runtime.sql",
+    "internal/store/migrations/0002_identity.sql",
+    "internal/store/migrations/0009_profile.sql",
+    "internal/store/migrations/0005_telegram.sql",
+    "professional-backend-logging/references/06-security-audit.md",
+    "professional-backend-logging/references/01-discovery.md",
+    "professional-backend-logging/references/02-architecture-schema.md",
+    "professional-backend-logging/references/05-errors-dependencies-workers.md",
+    "professional-backend-logging/references/07-performance-reliability.md",
+    "professional-backend-logging/references/04-http-tracing.md",
+    "professional-backend-logging/references/11-migration.md",
+    "professional-backend-logging/references/10-validation-report.md",
+    "professional-backend-logging/references/03-event-policy.md",
+    "professional-backend-logging/references/08-infrastructure.md",
+    "professional-backend-logging/references/09-language-adapters.md",
+    "professional-backend-logging/tests/scenarios.md"
+  ],
+  "last_successful_tests": [
+    {
+      "command": "go test ./internal/config ./internal/telemetry ./internal/telegram ./internal/redisstate",
+      "result": "PASS; Redis live tests skipped on host without TEST_REDIS_ADDR"
+    },
+    {
+      "command": "docker run --rm --network tgm-v1-dev_tgm-backend [cache/secret mounts] golang:1.26.11-bookworm go test -count=1 -v ./internal/redisstate",
+      "result": "PASS real Redis atomic counters (100 concurrent), retry dedup, TTL expiry, large int revisions, stale publication, session isolation and CAS"
+    },
+    {
+      "command": "go test -race ./internal/model ./internal/checker",
+      "result": "PASS reported by checker owner; 90.7% checker statement coverage, benchmark evidence pending"
+    },
+    {
+      "command": "one-shot Go container private Compose network go test ./internal/store",
+      "result": "PASS real PostgreSQL migration rerun, policy receipt/rollback, crossgroup FK, runtime privileges, audit append-only, concurrent duplicates, ordering, lease fencing, UNKNOWN unsafe action, confirmed-send deletion scheduling"
+    },
+    {
+      "command": "go test ./internal/app ./internal/engagement ./internal/policy",
+      "result": "PASS HTTP auth/durability tests, welcome escaping/media allowlist; policy package no tests yet"
+    }
+  ],
+  "failed_tests": [
+    {
+      "command": "initial Redis test container with old cache path",
+      "result": "network-dependent module download failed on private internal network",
+      "resolution": "mounted actual verified Go module cache read-only; rerun passed"
+    },
+    {
+      "command": "initial Redis package unit command",
+      "result": "missing dependency checksum",
+      "resolution": "go mod download all; go mod tidy; rerun passed"
+    }
+  ],
+  "architectural_decisions": [
+    "Current five root specifications govern; sibling legacy sources are read-only product/skill references",
+    "One Go module groupmanager on installed Go 1.26.0 linux/amd64; no Git repository exists",
+    "Canonical durable Telegram actions are telegram.action_jobs and action_attempts; action_outbox means same job queue, no competing queue",
+    "Original verified Telegram creator is group Owner; no unverified ownership transfer",
+    "One shared Redis; namespaced versioned policy, bounded atomic counters and Redis workflow sessions",
+    "No live Telegram side effects during synthetic development tests"
+  ],
+  "next_executable_task": "Complete command workflows, integration test runtime, build image and run Compose app",
+  "source_files": {
+    "Software Requirements Specification (SRS).md": "2f8a57de14dc9d67118ec726845b3a3f339a477a512f9ce4debf5c093ece09a7",
+    "production_ready.md": "1bf3649ede0c7d0d95f6c6b99f557bf210aba38a50dc60f0ec0ff196e0416aa9",
+    "Content-Checker-Engine.md": "f8590722d1741ea08ad574ac482fcb3e9b1b80fc0e800f2933130f6fc8315cbf",
+    "database_schema.md": "f12c7705dc1271c6a6e645c0972f824886abcfd0f7ad3fadf3936adbc91c6e9a",
+    "architecture.md": "d2be9417c1a38ec4d522ff11eb544765a50b5709e50333f547fa873763b977bc"
+  },
+  "updated_at": "2026-12-09T13:57:59.349957+00:00"
+}

@@ -1,0 +1,14 @@
+.secrets/
+.env
+.env.*
+!.env.example
+backups/
+bin/
+*.prof
+*.test
+coverage*
+.engineering/local/
+scripts/__pycache__/
+.engineering/private/
+.engineering/tools/
+secrets/

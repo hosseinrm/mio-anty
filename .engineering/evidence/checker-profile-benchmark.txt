@@ -1,0 +1,7 @@
+goos: linux
+goarch: amd64
+pkg: groupmanager/internal/checker
+cpu: 11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz
+BenchmarkFullEvaluation-8   	  461306	      5233 ns/op	      64 B/op	       1 allocs/op
+PASS
+ok  	groupmanager/internal/checker	2.421s

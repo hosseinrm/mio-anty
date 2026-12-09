@@ -1,0 +1,5 @@
+=== RUN   TestMeasuredBaseline
+    baseline_linux_test.go:52: CHECKER_BASELINE_JSON={"active_content_locks":6,"allocated_bytes_per_op":64,"allocations_per_op":1,"elapsed_seconds":0.2301667,"filters":100,"go_version":"go1.26.0","goarch":"amd64","heap_inuse_bytes":4628480,"logical_cpus":8,"measurement":"Synthetic in-memory ordinary-message checker path; excludes durable inbox, Telegram, Redis counters and queueing; per-call timing includes clock overhead. No numeric target specified.","memory_sys_bytes":12867848,"message_bytes":59,"p50_ns":4391,"p95_ns":6343,"p99_ns":11173,"process_cpu_seconds":0.23072,"samples":50000,"throughput_per_second":217233.8570262336}
+--- PASS: TestMeasuredBaseline (0.24s)
+PASS
+ok  	groupmanager/internal/checker	0.242s
