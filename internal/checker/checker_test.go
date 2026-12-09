@@ -548,3 +548,39 @@ func TestEvaluatePinnedRetainsOldCompleteRevision(t *testing.T) {
 		t.Fatal("cross-bot pinned snapshot accepted")
 	}
 }
+
+func TestPermissionAndExceptionExpiryPinnedSnapshot(t *testing.T) {
+	now := time.Now().UTC()
+	expiry := now.Add(time.Second)
+	p := policyFixture()
+	p.Members[42] = model.Member{Role: "MODERATOR", Permissions: map[string]bool{"MANAGE_FILTERS": true}, PermissionExpires: map[string]time.Time{"MANAGE_FILTERS": expiry}}
+	s := build(t, p)
+	if !s.Authorize(p.Scope, 42, "MANAGE_FILTERS", now) || s.Authorize(p.Scope, 42, "MANAGE_FILTERS", expiry) {
+		t.Fatal("permission expiry not enforced without snapshot replacement")
+	}
+	p.Members[42] = model.Member{Role: "VIP", Restrictions: map[string]bool{"LINK": true}, RestrictionExpires: map[string]time.Time{"LINK": expiry}}
+	s = build(t, p)
+	if s.permissions(42, now).Bypasses("LINK") || !s.permissions(42, expiry).Bypasses("LINK") {
+		t.Fatal("restriction expiry not enforced")
+	}
+	p.Members[42] = model.Member{Role: "REGULAR", Exemptions: map[string]bool{"MESSAGE_LIMIT": true}, ExemptionExpires: map[string]time.Time{"MESSAGE_LIMIT": expiry}}
+	s = build(t, p)
+	if !s.permissions(42, now).Bypasses("LIMIT") || s.permissions(42, expiry).Bypasses("LIMIT") {
+		t.Fatal("exemption expiry not enforced")
+	}
+}
+func TestEditsAndServiceEventsDoNotConsumeMessageQuota(t *testing.T) {
+	p := policyFixture()
+	p.Flood = model.CounterPolicy{Enabled: true, Count: 1, WindowMS: 3000, Action: "BAN"}
+	p.Limit = model.CounterPolicy{Enabled: true, Count: 1, WindowMS: 60000, Action: "DELETE"}
+	e := engineFor(t, p)
+	for _, service := range []bool{false, true} {
+		m := messageFixture()
+		m.Edited = !service
+		m.Service = service
+		d, err := e.Evaluate(context.Background(), m)
+		if err != nil || d.Action != "ALLOW" {
+			t.Fatal("event incorrectly counted as new sender message", d, err)
+		}
+	}
+}

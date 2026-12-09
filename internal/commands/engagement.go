@@ -3,8 +3,10 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"groupmanager/internal/model"
 	"groupmanager/internal/redisstate"
+	"groupmanager/internal/store"
 	"groupmanager/internal/telegram"
 	"strings"
 	"unicode/utf8"
@@ -24,23 +26,27 @@ func putOption(p *model.Policy, key string, v any) {
 func (e *Engine) engagementCommand(ctx context.Context, k commandContext) (Result, error) {
 	c := k.c
 	if c.Name == "link" || c.Name == "setlink" || c.Name == "dellink" {
-		return e.reply(k, "Stored invite links are disabled until an encryption key and rotation contract are configured (database decision). CreateLink can generate a Telegram invitation through the action executor."), nil
+		return e.linkCommand(ctx, k)
 	}
 	if c.Name == "setanswer" {
 		if _, err := e.read(ctx, k, "MANAGE_ENGAGEMENT"); err != nil {
-			return e.deniedOrError(k, err)
+			return e.deniedOrError(ctx, k, err)
 		}
 		s, err := e.Redis.StartSession(ctx, redisstate.Session{Scope: k.scope, UserID: k.actor, ContextChatID: k.actor, Kind: "ANSWER", Step: "AUDIENCE"})
 		if err != nil {
 			return Result{}, err
 		}
 		k.m = &telegram.Message{Chat: telegram.Chat{ID: k.actor}}
-		return e.replyMarkup(k, "Choose the Auto-Answer audience.", keyboard([]button{{"All Users", "s:" + s.ID + ":audience:ALL"}, {"Promoted Only", "s:" + s.ID + ":audience:PROMOTED"}, {"Owners Only", "s:" + s.ID + ":audience:OWNERS"}})), nil
+		return e.replyMarkup(k, "Choose the Auto-Answer audience.", keyboard([]button{{"All Users", callbackData(s, "audience", "all")}, {"Promoted Only", callbackData(s, "audience", "promoted")}, {"Owners Only", callbackData(s, "audience", "owners")}})), nil
 	}
 	if c.Name == "getwelcome" || c.Name == "rules" || c.Name == "answerlist" || c.Name == "forcejoinstatus" {
-		p, err := e.read(ctx, k, "MANAGE_ENGAGEMENT")
+		permission := "MANAGE_ENGAGEMENT"
+		if c.Name == "rules" {
+			permission = "USE_ENTERTAINMENT"
+		}
+		p, err := e.read(ctx, k, permission)
 		if err != nil {
-			return e.deniedOrError(k, err)
+			return e.deniedOrError(ctx, k, err)
 		}
 		key := map[string]string{"getwelcome": "WELCOME", "rules": "RULES", "answerlist": "AUTO_ANSWERS", "forcejoinstatus": "FORCE_JOIN"}[c.Name]
 		raw := p.Settings[key]
@@ -50,12 +56,42 @@ func (e *Engine) engagementCommand(ctx context.Context, k commandContext) (Resul
 		if len(raw) > 3500 {
 			return e.reply(k, "Configuration exceeds Telegram text size. Use the feature workflow to edit it."), nil
 		}
+		if c.Name == "rules" {
+			var rules struct {
+				Text string `json:"text"`
+			}
+			if err := json.Unmarshal(raw, &rules); err != nil {
+				return Result{}, err
+			}
+			if rules.Text == "" {
+				return e.reply(k, "No group rules saved."), nil
+			}
+			return e.reply(k, rules.Text), nil
+		}
+		if c.Name == "getwelcome" {
+			var welcome store.WelcomeConfig
+			if err := json.Unmarshal(raw, &welcome); err != nil {
+				return Result{}, err
+			}
+			return e.reply(k, welcome.Text), nil
+		}
+		if c.Name == "answerlist" {
+			var answers []autoAnswer
+			if err := json.Unmarshal(raw, &answers); err != nil {
+				return Result{}, err
+			}
+			lines := []string{"Auto-Answer triggers:"}
+			for _, answer := range answers {
+				lines = append(lines, fmt.Sprintf("%s [%s]: %d responses", answer.Trigger, answer.Audience, len(answer.Responses)))
+			}
+			return e.reply(k, strings.Join(lines, "\n")), nil
+		}
 		return e.reply(k, string(raw)), nil
 	}
 	sessionKind := map[string]string{"setwelcome": "WELCOME_TEXT", "setwelcomemedia": "WELCOME_MEDIA", "setforceaddtext": "FORCE_ADD_TEXT", "setforcejointext": "FORCE_JOIN_TEXT", "setrules": "RULES"}[c.Name]
 	if sessionKind != "" && c.RawArgs == "" {
 		if _, err := e.read(ctx, k, "MANAGE_ENGAGEMENT"); err != nil {
-			return e.deniedOrError(k, err)
+			return e.deniedOrError(ctx, k, err)
 		}
 		_, err := e.Redis.StartSession(ctx, redisstate.Session{Scope: k.scope, UserID: k.actor, ContextChatID: k.m.Chat.ID, Kind: sessionKind, Step: "INPUT"})
 		if err != nil {
@@ -63,7 +99,11 @@ func (e *Engine) engagementCommand(ctx context.Context, k commandContext) (Resul
 		}
 		return e.reply(k, "Send the content in your next message. Session expires after 15 minutes."), nil
 	}
-	return e.change(ctx, k, "MANAGE_ENGAGEMENT", func(p *model.Policy) error {
+	permission := "MANAGE_ENGAGEMENT"
+	if c.Name == "setwarn" || c.Name == "setwarnban" || c.Name == "setwarnmute" {
+		permission = "MANAGE_WARNINGS"
+	}
+	return e.change(ctx, k, permission, func(p *model.Policy) error {
 		welcome := option(p, "WELCOME")
 		fa := option(p, "FORCE_ADD")
 		fj := option(p, "FORCE_JOIN")
@@ -188,7 +228,7 @@ type autoAnswer struct {
 
 func (e *Engine) answerInput(ctx context.Context, k commandContext, s redisstate.Session) (Result, error) {
 	if _, err := e.read(ctx, k, "MANAGE_ENGAGEMENT"); err != nil {
-		return e.deniedOrError(k, err)
+		return e.deniedOrError(ctx, k, err)
 	}
 	var data map[string]string
 	if json.Unmarshal(s.Data, &data) != nil {
@@ -210,15 +250,26 @@ func (e *Engine) answerInput(ctx context.Context, k commandContext, s redisstate
 		return e.reply(k, "Choose the audience using the private buttons first."), nil
 	}
 	response := answerResponse{Text: k.m.Text}
+	if utf8.RuneCountInString(response.Text) > 3500 {
+		return e.reply(k, "Response text exceeds 3500 characters."), nil
+	}
 	if method, field, file := k.m.Media(); file != "" {
 		response.Method = method
 		response.Field = field
 		response.FileID = file
 		response.Text = k.m.Caption
+		if utf8.RuneCountInString(response.Text) > 1000 {
+			return e.reply(k, "Media caption exceeds 1000 characters."), nil
+		}
 	}
 	if response.Text == "" && response.FileID == "" {
 		return e.reply(k, "Send response text or supported media."), nil
 	}
+	next, err := e.Redis.Advance(ctx, s, s.Step, s.Data)
+	if err != nil {
+		return e.reply(k, "This answer session changed. Send the response again."), nil
+	}
+	s = next
 	res, err := e.change(ctx, k, "MANAGE_ENGAGEMENT", func(p *model.Policy) error {
 		var answers []autoAnswer
 		if len(p.Settings["AUTO_ANSWERS"]) > 0 {
@@ -227,7 +278,8 @@ func (e *Engine) answerInput(ctx context.Context, k commandContext, s redisstate
 			}
 		}
 		for i := range answers {
-			if model.NormalizeText(answers[i].Trigger) == model.NormalizeText(data["trigger"]) && answers[i].Audience == data["audience"] {
+			if model.NormalizeText(answers[i].Trigger) == model.NormalizeText(data["trigger"]) {
+				answers[i].Audience = data["audience"]
 				if len(answers[i].Responses) >= 20 {
 					return input("A trigger supports at most 20 responses.")
 				}
@@ -240,9 +292,9 @@ func (e *Engine) answerInput(ctx context.Context, k commandContext, s redisstate
 		putOption(p, "AUTO_ANSWERS", answers)
 		return nil
 	})
-	if err != nil {
+	if err != nil || !res.Saved {
 		return res, err
 	}
-	res = e.replyMarkup(k, "Response saved and active. Send another response or Finish. Cooldown defaults to 30 seconds because the source provides no configuration syntax.", keyboard([]button{{"Finish", "s:" + s.ID + ":finish"}}))
+	res = e.replyMarkup(k, "Response saved and active. Send another response or Finish. Cooldown defaults to 30 seconds because the source provides no configuration syntax.", keyboard([]button{{"Finish", callbackData(s, "finish")}}))
 	return res, nil
 }

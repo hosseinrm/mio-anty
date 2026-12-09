@@ -1,0 +1,30 @@
+=== RUN   TestPostgresActionTargetsConflictAndPrivateExpiry
+--- PASS: TestPostgresActionTargetsConflictAndPrivateExpiry (0.10s)
+=== RUN   TestPostgresOwnedStickerPackConfirmedLifecycle
+--- PASS: TestPostgresOwnedStickerPackConfirmedLifecycle (0.12s)
+=== RUN   TestPostgresUnknownStickerPackNeverReplayed
+--- PASS: TestPostgresUnknownStickerPackNeverReplayed (0.14s)
+=== RUN   TestPostgresExpiredLeasesAndJobIdentity
+--- PASS: TestPostgresExpiredLeasesAndJobIdentity (0.10s)
+=== RUN   TestPostgresRestrictionSupersessionAndKickOrder
+--- PASS: TestPostgresRestrictionSupersessionAndKickOrder (0.12s)
+=== RUN   TestPostgresEncryptedLinksAndConfirmedActionResult
+--- PASS: TestPostgresEncryptedLinksAndConfirmedActionResult (0.11s)
+=== RUN   TestPostgresSelfProfileDeletionAndRuntimeIntegrity
+--- PASS: TestPostgresSelfProfileDeletionAndRuntimeIntegrity (0.09s)
+=== RUN   TestPostgresInboxOriginRepliesAndAtomicGroupPermissions
+--- PASS: TestPostgresInboxOriginRepliesAndAtomicGroupPermissions (0.16s)
+=== RUN   TestPostgresOverlayExpirySurvivesPolicyMutation
+--- PASS: TestPostgresOverlayExpirySurvivesPolicyMutation (0.11s)
+=== RUN   TestPostgresPolicyTransactionsAndTenancy
+--- PASS: TestPostgresPolicyTransactionsAndTenancy (0.10s)
+=== RUN   TestPostgresInboxOrderingFencingAndAtomicCompletion
+--- PASS: TestPostgresInboxOrderingFencingAndAtomicCompletion (0.13s)
+=== RUN   TestPostgresActionsAndJobs
+--- PASS: TestPostgresActionsAndJobs (0.09s)
+=== RUN   TestPostgresEngagementProjectionAndScheduledExpiry
+--- PASS: TestPostgresEngagementProjectionAndScheduledExpiry (0.24s)
+=== RUN   TestPostgresBackpressureAndActionTenant
+--- PASS: TestPostgresBackpressureAndActionTenant (0.13s)
+PASS
+ok  	groupmanager/internal/store	2.757s

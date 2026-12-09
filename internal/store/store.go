@@ -3,6 +3,7 @@ package store
 
 import (
 	"context"
+	"crypto/cipher"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"io/fs"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -32,8 +34,15 @@ type Store struct {
 	Pool       *pgxpool.Pool
 	BotID      int64
 	MaxPending int64
+	cryptoMu   sync.RWMutex
+	encryption cipher.AEAD
 }
-type Tx struct{ conn pgx.Tx }
+type Tx struct {
+	conn       pgx.Tx
+	botID      int64
+	encryption cipher.AEAD
+	inbox      *Inbox
+}
 
 func Open(ctx context.Context, url string, max int32) (*Store, error) {
 	cfg, err := pgxpool.ParseConfig(url)
@@ -123,7 +132,7 @@ func (s *Store) InTx(ctx context.Context, fn func(*Tx) error) error {
 		return err
 	}
 	defer tx.Rollback(context.Background())
-	if err = fn(&Tx{conn: tx}); err != nil {
+	if err = fn(&Tx{conn: tx, botID: s.BotID, encryption: s.getEncryption()}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -132,12 +141,24 @@ func (s *Store) EnsureBot(ctx context.Context, id int64, username string) error 
 	if id <= 0 {
 		return errors.New("invalid bot identity")
 	}
-	_, err := s.Pool.Exec(ctx, "INSERT INTO platform.bot_accounts(bot_id,username) VALUES($1,$2) ON CONFLICT(bot_id) DO UPDATE SET username=EXCLUDED.username,updated_at=now()", id, username)
-	if err == nil {
-		_, err = s.Pool.Exec(ctx, "INSERT INTO telegram.webhook_states(bot_id,pending_update_count) VALUES($1,(SELECT count(*) FROM telegram.update_inbox WHERE bot_id=$1 AND processing_status IN ('PENDING','PROCESSING','RETRYABLE_FAILURE'))) ON CONFLICT(bot_id) DO UPDATE SET pending_update_count=EXCLUDED.pending_update_count,updated_at=now()", id)
-		if err == nil {
-			s.BotID = id
+	err := s.InTx(ctx, func(t *Tx) error {
+		if _, err := t.conn.Exec(ctx, "INSERT INTO platform.bot_accounts(bot_id,username) VALUES($1,$2) ON CONFLICT(bot_id) DO UPDATE SET username=EXCLUDED.username,updated_at=now()", id, username); err != nil {
+			return err
 		}
+		if _, err := t.conn.Exec(ctx, "INSERT INTO telegram.webhook_states(bot_id) VALUES($1) ON CONFLICT DO NOTHING", id); err != nil {
+			return err
+		}
+		// Intake and terminal processing serialize their quota changes on this
+		// row. Acquire it before rebuilding the count during a restart.
+		var locked int64
+		if err := t.conn.QueryRow(ctx, "SELECT bot_id FROM telegram.webhook_states WHERE bot_id=$1 FOR UPDATE", id).Scan(&locked); err != nil {
+			return err
+		}
+		_, err := t.conn.Exec(ctx, "UPDATE telegram.webhook_states SET pending_update_count=(SELECT count(*) FROM telegram.update_inbox WHERE bot_id=$1 AND processing_status IN ('PENDING','PROCESSING','RETRYABLE_FAILURE')),updated_at=now() WHERE bot_id=$1", id)
+		return err
+	})
+	if err == nil {
+		s.BotID = id
 	}
 	return err
 }

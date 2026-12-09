@@ -9,10 +9,21 @@ import secrets
 parser = argparse.ArgumentParser()
 parser.add_argument('--development', action='store_true', help='Use an invalid synthetic Telegram token for local tests')
 parser.add_argument('--directory', default='.secrets')
+parser.add_argument('--add-encryption-key', action='store_true', help='Add only a missing encryption key to an existing secret directory')
 args = parser.parse_args()
 root = Path(args.directory)
 root.mkdir(mode=0o700, parents=True, exist_ok=True)
 os.chmod(root, 0o700)
+if args.add_encryption_key:
+    path = root / 'data_encryption_key'
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
+    except FileExistsError:
+        parser.error('encryption key already exists; refusing to replace it')
+    with os.fdopen(fd, 'w') as handle:
+        handle.write(secrets.token_hex(32) + '\n')
+    print(f'Created missing encryption key in {root}; credential was not printed.')
+    raise SystemExit(0)
 if any(root.iterdir()):
     parser.error('secret directory is not empty; refusing to replace existing credentials')
 token = os.environ.get('BOT_TOKEN', '')
@@ -32,6 +43,7 @@ files = {
     'redis_password': redis_password,
     'bot_token': token,
     'webhook_secret': secrets.token_urlsafe(32),
+    'data_encryption_key': secrets.token_hex(32),
     'redis.acl': 'user default off\nuser tgm on #' + hashlib.sha256(redis_password.encode()).hexdigest() + ' ~tgm:* &tgm:* -@all +ping +get +set +del +exists +incr +incrby +pexpire +expire +pttl +ttl +eval +evalsha +script|load +script|exists +publish +subscribe +unsubscribe +psubscribe +punsubscribe +info +client|setname +client|setinfo +hello +auth +quit +select +multi +exec +discard +watch +unwatch +time +zscore +zadd +zcard +zrange +zrem +zremrangebyscore +hgetall +hget +hset +hdel +hsetnx +sadd +smembers +srem +scan\n',
 }
 for name, value in files.items():

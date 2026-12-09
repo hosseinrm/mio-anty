@@ -125,3 +125,26 @@ func TestUnavailableCountersExplicit(t *testing.T) {
 		t.Fatal("failure fabricated success")
 	}
 }
+
+func TestRealMessageLimitUsesFixedWindow(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	scope := model.Scope{BotID: 987656, ChatID: -time.Now().UnixNano()}
+	window := 800 * time.Millisecond
+	if n, e := c.Increment(ctx, scope, 5, "limit", 1, window, 1); e != nil || n != 1 {
+		t.Fatal(n, e)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if n, e := c.Increment(ctx, scope, 5, "limit", 1, window, 2); e != nil || n != 2 {
+		t.Fatal(n, e)
+	}
+	key := fmt.Sprintf("tgm:v1:counter:%d:%d:5:limit:1", scope.BotID, scope.ChatID)
+	ttl, e := c.R.PTTL(ctx, key).Result()
+	if e != nil || ttl > 650*time.Millisecond {
+		t.Fatal("fixed limit window was extended by new messages")
+	}
+	time.Sleep(550 * time.Millisecond)
+	if n, e := c.Increment(ctx, scope, 5, "limit", 1, window, 3); e != nil || n != 1 {
+		t.Fatal("message limit did not reset at original expiry", n, e)
+	}
+}

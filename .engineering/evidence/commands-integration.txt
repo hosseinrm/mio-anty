@@ -1,0 +1,34 @@
+=== RUN   TestCommandsPostgresPolicyModerationUtilities
+--- PASS: TestCommandsPostgresPolicyModerationUtilities (0.41s)
+=== RUN   TestCommandsRedisUPanelCASAndFreshAuthorization
+--- PASS: TestCommandsRedisUPanelCASAndFreshAuthorization (0.10s)
+=== RUN   TestCommandsRedisAnswerWorkflowAndIsolation
+--- PASS: TestCommandsRedisAnswerWorkflowAndIsolation (0.12s)
+=== RUN   TestCommandsStickerPackDurabilityAndOwnership
+--- PASS: TestCommandsStickerPackDurabilityAndOwnership (0.19s)
+=== RUN   TestCommandsPermissionDenialsAndASLErasure
+--- PASS: TestCommandsPermissionDenialsAndASLErasure (0.13s)
+=== RUN   TestCommandsUPanelReservedUpdateRecoversBeforeCommit
+--- PASS: TestCommandsUPanelReservedUpdateRecoversBeforeCommit (0.11s)
+=== RUN   TestParserCatalogAndDurations
+--- PASS: TestParserCatalogAndDurations (0.00s)
+=== RUN   TestRoleAndPermissionBoundaries
+--- PASS: TestRoleAndPermissionBoundaries (0.00s)
+=== RUN   TestFilterNormalizationAndMutation
+--- PASS: TestFilterNormalizationAndMutation (0.00s)
+=== RUN   TestCallbackVersionsAndTelegramSize
+--- PASS: TestCallbackVersionsAndTelegramSize (0.00s)
+=== RUN   TestGuideNavigatesEveryCategory
+--- PASS: TestGuideNavigatesEveryCategory (0.00s)
+=== RUN   TestUtilitiesCalendarFontsAndInviteValidation
+--- PASS: TestUtilitiesCalendarFontsAndInviteValidation (0.00s)
+=== RUN   TestUnregisteredIdentityRepliesUseUnscopedActions
+--- PASS: TestUnregisteredIdentityRepliesUseUnscopedActions (0.00s)
+=== RUN   TestPackNameStableAndBounded
+--- PASS: TestPackNameStableAndBounded (0.00s)
+=== RUN   TestDenialObservabilityOmitsMessageAndIdentityDetails
+--- PASS: TestDenialObservabilityOmitsMessageAndIdentityDetails (0.00s)
+=== RUN   TestTelegramTextChunksRespectUTF16Limit
+--- PASS: TestTelegramTextChunksRespectUTF16Limit (0.00s)
+PASS
+ok  	groupmanager/internal/commands	2.101s

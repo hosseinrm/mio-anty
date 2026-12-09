@@ -3,10 +3,19 @@
   "Trivy": {
     "Version": "0.77.0"
   },
-  "ReportID": "01a25b1f-1ab1-7606-b311-e4d434bd4430",
-  "CreatedAt": "2026-12-09T14:04:54.833398156Z",
-  "ArtifactName": "/workspace",
-  "ArtifactType": "filesystem",
+  "ReportID": "01a25c6a-86c0-7ee4-8a2c-a12aeb0224b5",
+  "CreatedAt": "2026-12-09T20:06:54.91297788Z",
+  "ArtifactID": "sha256:cf9471b376ca707613b6000da37f0b1d9b283652e0d53d6fc7000f4252631042",
+  "ArtifactName": "/src",
+  "ArtifactType": "repository",
+  "Metadata": {
+    "RepoURL": "https://github.com/hosseinrm/mio-anty.git",
+    "Branch": "main",
+    "Commit": "339a97d2c771da2e8c7d97845895d9cfbe645959",
+    "CommitMsg": "Initial project commit",
+    "Author": "hosseinrm \u003cYOUR_GITHUB_EMAIL\u003e",
+    "Committer": "hosseinrm \u003cYOUR_GITHUB_EMAIL\u003e"
+  },
   "Results": [
     {
       "Target": "go.mod",

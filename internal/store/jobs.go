@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,7 +25,14 @@ func (t *Tx) PutJob(ctx context.Context, j Job) error {
 	if j.BotID <= 0 || j.Type == "" || j.IdempotencyKey == "" || j.RunAt.IsZero() || !json.Valid(j.Payload) {
 		return errors.New("invalid scheduled job")
 	}
-	_, err := t.conn.Exec(ctx, "INSERT INTO automation.scheduled_jobs(bot_id,chat_id,job_type,payload,run_at,idempotency_key) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(idempotency_key) DO NOTHING", j.BotID, nullableID(j.ChatID), j.Type, j.Payload, j.RunAt, j.IdempotencyKey)
+	if t.botID > 0 && j.BotID != t.botID {
+		return errors.New("scheduled job bot mismatch")
+	}
+	var stored []byte
+	err := t.conn.QueryRow(ctx, "INSERT INTO automation.scheduled_jobs(bot_id,chat_id,job_type,payload,run_at,occurrence_at,idempotency_key) VALUES($1,$2,$3,$4,$5,$5,$6) ON CONFLICT(idempotency_key) DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key WHERE scheduled_jobs.bot_id=EXCLUDED.bot_id AND scheduled_jobs.chat_id IS NOT DISTINCT FROM EXCLUDED.chat_id AND scheduled_jobs.job_type=EXCLUDED.job_type AND scheduled_jobs.payload=EXCLUDED.payload AND scheduled_jobs.occurrence_at=EXCLUDED.occurrence_at RETURNING payload", j.BotID, nullableID(j.ChatID), j.Type, j.Payload, j.RunAt, j.IdempotencyKey).Scan(&stored)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrConflict
+	}
 	return err
 }
 func (s *Store) PutJob(ctx context.Context, j Job) error {
@@ -34,7 +42,7 @@ func (s *Store) ClaimJobs(ctx context.Context, worker string, lease time.Duratio
 	if worker == "" || lease <= 0 || limit < 1 || s.BotID <= 0 {
 		return nil, errors.New("invalid scheduled job lease")
 	}
-	rows, err := s.Pool.Query(ctx, `WITH c AS(SELECT job_id FROM automation.scheduled_jobs WHERE bot_id=$4 AND ((status IN ('PENDING','RETRYABLE_FAILURE') AND run_at<=now()) OR (status='PROCESSING' AND lease_until<=now())) ORDER BY run_at FOR UPDATE SKIP LOCKED LIMIT $3) UPDATE automation.scheduled_jobs j SET status='PROCESSING',attempts=attempts+1,lease_owner=$1,lease_token=gen_random_uuid(),lease_until=now()+($2::bigint*interval '1 millisecond'),updated_at=now() FROM c WHERE j.job_id=c.job_id RETURNING j.job_id::text,j.bot_id,j.chat_id,j.job_type,j.payload,j.run_at,j.idempotency_key,j.lease_token::text,j.attempts`, worker, lease.Milliseconds(), limit, s.BotID)
+	rows, err := s.Pool.Query(ctx, `WITH c AS(SELECT job_id FROM automation.scheduled_jobs WHERE bot_id=$4 AND ((status IN ('PENDING','RETRYABLE_FAILURE') AND run_at<=now()) OR (status='PROCESSING' AND lease_until<=now())) ORDER BY run_at FOR UPDATE SKIP LOCKED LIMIT $3) UPDATE automation.scheduled_jobs j SET status='PROCESSING',attempts=attempts+1,lease_owner=$1,lease_token=gen_random_uuid(),lease_until=now()+($2::bigint*interval '1 millisecond'),updated_at=now() FROM c WHERE j.job_id=c.job_id RETURNING j.job_id::text,j.bot_id,j.chat_id,j.job_type,j.payload,j.occurrence_at,j.idempotency_key,j.lease_token::text,j.attempts`, worker, lease.Milliseconds(), limit, s.BotID)
 	if err != nil {
 		return nil, err
 	}
@@ -55,13 +63,20 @@ func (s *Store) ClaimJobs(ctx context.Context, worker string, lease time.Duratio
 }
 func (s *Store) ProcessJob(ctx context.Context, j Job, fn func(*Tx) error) error {
 	return s.InTx(ctx, func(t *Tx) error {
-		var ok bool
-		err := t.conn.QueryRow(ctx, "SELECT true FROM automation.scheduled_jobs WHERE job_id=$1::uuid AND lease_token=$2::uuid AND status='PROCESSING' AND lease_until>now() FOR UPDATE", j.ID, j.Token).Scan(&ok)
+		var stored Job
+		var chat *int64
+		err := t.conn.QueryRow(ctx, "SELECT bot_id,chat_id,job_type,payload,occurrence_at FROM automation.scheduled_jobs WHERE job_id=$1::uuid AND lease_token=$2::uuid AND bot_id=$3 AND status='PROCESSING' AND lease_until>now() FOR UPDATE", j.ID, j.Token, s.BotID).Scan(&stored.BotID, &chat, &stored.Type, &stored.Payload, &stored.RunAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrLeaseLost
 		}
 		if err != nil {
 			return err
+		}
+		if chat != nil {
+			stored.ChatID = *chat
+		}
+		if stored.Scope != j.Scope || stored.Type != j.Type || !stored.RunAt.Equal(j.RunAt) || !bytes.Equal(actionIdentity(stored.Payload), actionIdentity(j.Payload)) {
+			return ErrConflict
 		}
 		window := j.RunAt.UTC().Format(time.RFC3339Nano)
 		tag, err := t.conn.Exec(ctx, "INSERT INTO automation.job_executions(job_id,execution_window) VALUES($1::uuid,$2) ON CONFLICT DO NOTHING", j.ID, window)
@@ -85,7 +100,7 @@ func (s *Store) RetryJob(ctx context.Context, j Job, code string, next time.Time
 	if terminal {
 		status = "PERMANENT_FAILURE"
 	}
-	tag, err := s.Pool.Exec(ctx, "UPDATE automation.scheduled_jobs SET status=$3,run_at=$4,lease_owner=NULL,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE job_id=$1::uuid AND lease_token=$2::uuid AND status='PROCESSING'", j.ID, j.Token, status, next)
+	tag, err := s.Pool.Exec(ctx, "UPDATE automation.scheduled_jobs SET status=$3,run_at=$4,lease_owner=NULL,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE job_id=$1::uuid AND lease_token=$2::uuid AND bot_id=$5 AND status='PROCESSING' AND lease_until>now()", j.ID, j.Token, status, next, s.BotID)
 	if err != nil {
 		return err
 	}

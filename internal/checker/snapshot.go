@@ -202,31 +202,32 @@ type Permissions struct {
 	Role   string
 	Member model.Member
 	Owner  bool
+	Now    time.Time
 }
 
 func (s *Snapshot) permissions(userID int64, now time.Time) Permissions {
 	if userID == s.policy.OwnerID {
-		return Permissions{Role: "OWNER", Owner: true, Member: s.policy.Members[userID]}
+		return Permissions{Role: "OWNER", Owner: true, Member: s.policy.Members[userID], Now: now}
 	}
 	m, ok := s.policy.Members[userID]
 	if !ok {
-		return Permissions{Role: "REGULAR"}
+		return Permissions{Role: "REGULAR", Now: now}
 	}
 	role := m.Role
 	if role == "" || (m.ExpiresAt != nil && !now.Before(*m.ExpiresAt)) {
 		role = "REGULAR"
 	}
-	return Permissions{Role: role, Member: m}
+	return Permissions{Role: role, Member: m, Now: now}
 }
 func (p Permissions) Bypasses(code string) bool {
-	if p.Member.Restrictions[code] || p.Member.Restrictions["*"] {
+	if (p.Member.Restrictions[code] && unexpired(p.Member.RestrictionExpires, code, p.Now)) || (p.Member.Restrictions["*"] && unexpired(p.Member.RestrictionExpires, "*", p.Now)) {
 		return false
 	}
 	if p.Role == "VIP" {
 		return true
 	}
 	if code == "LIMIT" {
-		return p.Role == "EXEMPT" || p.Member.Exemptions["MESSAGE_LIMIT"]
+		return p.Role == "EXEMPT" || (p.Member.Exemptions["MESSAGE_LIMIT"] && unexpired(p.Member.ExemptionExpires, "MESSAGE_LIMIT", p.Now))
 	}
 	return false
 }
@@ -254,7 +255,7 @@ func (s *Snapshot) Authorize(scope model.Scope, userID int64, permission string,
 	case "MANAGE_ROLES", "MANAGE_PERMISSIONS", "MANAGE_OWNER", "PROMOTE", "DEMOTE":
 		return false
 	}
-	return p.Member.Permissions[permission]
+	return p.Member.Permissions[permission] && unexpired(p.Member.PermissionExpires, permission, now)
 }
 
 // Option returns a single owned copy, avoiding full policy copies on engagement
@@ -280,4 +281,9 @@ func (s *Snapshot) Lock(code string, now time.Time) (model.Lock, bool) {
 		l.ExpiresAt = &t
 	}
 	return l, true
+}
+
+func unexpired(expiries map[string]time.Time, key string, now time.Time) bool {
+	expires := expiries[key]
+	return expires.IsZero() || now.Before(expires)
 }

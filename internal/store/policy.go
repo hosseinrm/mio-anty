@@ -37,7 +37,7 @@ func (s *Store) LoadPolicy(ctx context.Context, sc model.Scope) (model.Policy, e
 }
 func loadPolicy(ctx context.Context, q queryer, sc model.Scope) (model.Policy, error) {
 	p := model.Policy{Scope: sc, Members: map[int64]model.Member{}, Locks: map[string]model.Lock{}, Strict: map[string]bool{}, Filters: []model.Filter{}, Settings: map[string]json.RawMessage{}, Capabilities: map[string]bool{}}
-	err := q.QueryRow(ctx, `SELECT h.current_revision,h.schema_version,CASE WHEN a.status='ACTIVE' THEN g.lifecycle_status ELSE a.status END,o.owner_user_id,p.strict_enabled,p.strict_mode,p.strict_duration_seconds,p.flood_enabled,p.flood_count,p.flood_window_ms,p.flood_action,p.message_limit_enabled,p.message_limit_count,p.message_limit_window_seconds,p.min_chars,p.max_chars FROM runtime.group_policy_heads h JOIN platform.group_bot_assignments a USING(bot_id,chat_id) JOIN platform.groups g USING(chat_id) JOIN platform.group_owner_links o USING(bot_id,chat_id) JOIN moderation.group_policies p USING(bot_id,chat_id) WHERE h.bot_id=$1 AND h.chat_id=$2 AND o.verification_status='VERIFIED'`, sc.BotID, sc.ChatID).Scan(&p.Revision, &p.SchemaVersion, &p.Lifecycle, &p.OwnerID, &p.StrictEnabled, &p.StrictAction, &p.StrictDurationSeconds, &p.Flood.Enabled, &p.Flood.Count, &p.Flood.WindowMS, &p.Flood.Action, &p.Limit.Enabled, &p.Limit.Count, &p.Limit.WindowMS, &p.MinChars, &p.MaxChars)
+	err := q.QueryRow(ctx, `SELECT h.current_revision,h.schema_version,CASE WHEN g.lifecycle_status<>'ACTIVE' THEN g.lifecycle_status ELSE a.status END,o.owner_user_id,p.strict_enabled,p.strict_mode,p.strict_duration_seconds,p.flood_enabled,p.flood_count,p.flood_window_ms,p.flood_action,p.message_limit_enabled,p.message_limit_count,p.message_limit_window_seconds,p.min_chars,p.max_chars FROM runtime.group_policy_heads h JOIN platform.group_bot_assignments a USING(bot_id,chat_id) JOIN platform.groups g USING(chat_id) JOIN platform.group_owner_links o USING(bot_id,chat_id) JOIN moderation.group_policies p USING(bot_id,chat_id) WHERE h.bot_id=$1 AND h.chat_id=$2 AND o.verification_status='VERIFIED'`, sc.BotID, sc.ChatID).Scan(&p.Revision, &p.SchemaVersion, &p.Lifecycle, &p.OwnerID, &p.StrictEnabled, &p.StrictAction, &p.StrictDurationSeconds, &p.Flood.Enabled, &p.Flood.Count, &p.Flood.WindowMS, &p.Flood.Action, &p.Limit.Enabled, &p.Limit.Count, &p.Limit.WindowMS, &p.MinChars, &p.MaxChars)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, ErrNotFound
 	}
@@ -80,14 +80,15 @@ func loadPolicy(ctx context.Context, q queryer, sc model.Scope) (model.Policy, e
 	if err = rows.Err(); err != nil {
 		return p, err
 	}
-	rows, err = q.Query(ctx, "SELECT user_id,permission_code,effect FROM identity.user_permission_overrides WHERE bot_id=$1 AND chat_id=$2 ORDER BY user_id,permission_code", sc.BotID, sc.ChatID)
+	rows, err = q.Query(ctx, "SELECT user_id,permission_code,effect,expires_at FROM identity.user_permission_overrides WHERE bot_id=$1 AND chat_id=$2 ORDER BY user_id,permission_code", sc.BotID, sc.ChatID)
 	if err != nil {
 		return p, err
 	}
 	for rows.Next() {
 		var id int64
 		var code, effect string
-		if err = rows.Scan(&id, &code, &effect); err != nil {
+		var expires *time.Time
+		if err = rows.Scan(&id, &code, &effect, &expires); err != nil {
 			rows.Close()
 			return p, err
 		}
@@ -100,11 +101,23 @@ func loadPolicy(ctx context.Context, q queryer, sc model.Scope) (model.Policy, e
 				m.Restrictions = map[string]bool{}
 			}
 			m.Restrictions[strings.TrimPrefix(code, "CONTENT_")] = effect == "DENY"
+			if expires != nil {
+				if m.RestrictionExpires == nil {
+					m.RestrictionExpires = map[string]time.Time{}
+				}
+				m.RestrictionExpires[strings.TrimPrefix(code, "CONTENT_")] = *expires
+			}
 		} else {
 			if m.Permissions == nil {
 				m.Permissions = map[string]bool{}
 			}
 			m.Permissions[code] = effect == "ALLOW"
+			if expires != nil {
+				if m.PermissionExpires == nil {
+					m.PermissionExpires = map[string]time.Time{}
+				}
+				m.PermissionExpires[code] = *expires
+			}
 		}
 		p.Members[id] = m
 	}
@@ -112,14 +125,15 @@ func loadPolicy(ctx context.Context, q queryer, sc model.Scope) (model.Policy, e
 	if err = rows.Err(); err != nil {
 		return p, err
 	}
-	rows, err = q.Query(ctx, "SELECT user_id,feature_code FROM identity.user_exemptions WHERE bot_id=$1 AND chat_id=$2 AND revoked_at IS NULL ORDER BY user_id,feature_code", sc.BotID, sc.ChatID)
+	rows, err = q.Query(ctx, "SELECT user_id,feature_code,expires_at FROM identity.user_exemptions WHERE bot_id=$1 AND chat_id=$2 AND revoked_at IS NULL ORDER BY user_id,feature_code", sc.BotID, sc.ChatID)
 	if err != nil {
 		return p, err
 	}
 	for rows.Next() {
 		var id int64
 		var feature string
-		if err = rows.Scan(&id, &feature); err != nil {
+		var expires *time.Time
+		if err = rows.Scan(&id, &feature, &expires); err != nil {
 			rows.Close()
 			return p, err
 		}
@@ -131,6 +145,12 @@ func loadPolicy(ctx context.Context, q queryer, sc model.Scope) (model.Policy, e
 			m.Exemptions = map[string]bool{}
 		}
 		m.Exemptions[feature] = true
+		if expires != nil {
+			if m.ExemptionExpires == nil {
+				m.ExemptionExpires = map[string]time.Time{}
+			}
+			m.ExemptionExpires[feature] = *expires
+		}
 		p.Members[id] = m
 	}
 	rows.Close()
@@ -235,6 +255,8 @@ func (s *Store) ChangePolicy(ctx context.Context, sc model.Scope, actor int64, e
 		if err != nil {
 			return err
 		}
+		oldGroup := old.Locks["GROUP"]
+		oldGroup.Parameters = append(json.RawMessage(nil), oldGroup.Parameters...)
 		p := old
 		if err = fn(&p); err != nil {
 			return err
@@ -243,6 +265,9 @@ func (s *Store) ChangePolicy(ctx context.Context, sc model.Scope, actor int64, e
 			return errors.New("policy mutation changed immutable identity")
 		}
 		if err = t.persistPolicy(ctx, p, actor); err != nil {
+			return err
+		}
+		if err = t.enqueueGroupPermissionChange(ctx, sc, oldGroup, p.Locks["GROUP"], eventKey); err != nil {
 			return err
 		}
 		if _, err = t.conn.Exec(ctx, "UPDATE runtime.group_policy_heads SET current_revision=current_revision+1,updated_at=now() WHERE bot_id=$1 AND chat_id=$2", sc.BotID, sc.ChatID); err != nil {
@@ -397,7 +422,7 @@ func (t *Tx) persistPolicy(ctx context.Context, p model.Policy, actor int64) err
 			if on {
 				effect = "ALLOW"
 			}
-			if _, err = t.conn.Exec(ctx, "INSERT INTO identity.user_permission_overrides(bot_id,chat_id,user_id,permission_code,effect,changed_by) VALUES($1,$2,$3,$4,$5,$6)", p.BotID, p.ChatID, uid, code, effect, actor); err != nil {
+			if _, err = t.conn.Exec(ctx, "INSERT INTO identity.user_permission_overrides(bot_id,chat_id,user_id,permission_code,effect,changed_by,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7)", p.BotID, p.ChatID, uid, code, effect, actor, expiryValue(m.PermissionExpires, code)); err != nil {
 				return err
 			}
 		}
@@ -406,7 +431,7 @@ func (t *Tx) persistPolicy(ctx context.Context, p model.Policy, actor int64) err
 			if on {
 				effect = "DENY"
 			}
-			if _, err = t.conn.Exec(ctx, "INSERT INTO identity.user_permission_overrides(bot_id,chat_id,user_id,permission_code,effect,changed_by) VALUES($1,$2,$3,$4,$5,$6)", p.BotID, p.ChatID, uid, "CONTENT_"+code, effect, actor); err != nil {
+			if _, err = t.conn.Exec(ctx, "INSERT INTO identity.user_permission_overrides(bot_id,chat_id,user_id,permission_code,effect,changed_by,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7)", p.BotID, p.ChatID, uid, "CONTENT_"+code, effect, actor, expiryValue(m.RestrictionExpires, code)); err != nil {
 				return err
 			}
 		}
@@ -414,7 +439,7 @@ func (t *Tx) persistPolicy(ctx context.Context, p model.Policy, actor int64) err
 			if !on {
 				continue
 			}
-			if _, err = t.conn.Exec(ctx, "INSERT INTO identity.user_exemptions(bot_id,chat_id,user_id,feature_code,granted_by) VALUES($1,$2,$3,$4,$5)", p.BotID, p.ChatID, uid, feature, actor); err != nil {
+			if _, err = t.conn.Exec(ctx, "INSERT INTO identity.user_exemptions(bot_id,chat_id,user_id,feature_code,granted_by,expires_at) VALUES($1,$2,$3,$4,$5,$6)", p.BotID, p.ChatID, uid, feature, actor, expiryValue(m.ExemptionExpires, feature)); err != nil {
 				return err
 			}
 		}
@@ -423,6 +448,13 @@ func (t *Tx) persistPolicy(ctx context.Context, p model.Policy, actor int64) err
 		return err
 	}
 	return t.persistEngagement(ctx, p, actor)
+}
+
+func expiryValue(values map[string]time.Time, key string) any {
+	if at, ok := values[key]; ok && !at.IsZero() {
+		return at.UTC().Truncate(time.Microsecond)
+	}
+	return nil
 }
 func (s *Store) MarkPolicyPublished(ctx context.Context, sc model.Scope, revision int64) error {
 	_, err := s.Pool.Exec(ctx, "UPDATE runtime.policy_outbox SET status=CASE WHEN revision=$3 THEN 'PUBLISHED' ELSE 'SUPERSEDED' END,published_at=now(),last_error_code=NULL WHERE bot_id=$1 AND chat_id=$2 AND revision<=$3 AND status='PENDING'", sc.BotID, sc.ChatID, revision)

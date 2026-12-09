@@ -13,7 +13,7 @@ import (
 	"groupmanager/internal/model"
 )
 
-func testURL(t *testing.T, key string) string {
+func testURL(t testing.TB, key string) string {
 	t.Helper()
 	v := os.Getenv(key)
 	if p := os.Getenv(key + "_FILE"); p != "" {
@@ -25,7 +25,7 @@ func testURL(t *testing.T, key string) string {
 	}
 	return v
 }
-func testStore(t *testing.T) (*Store, model.Scope) {
+func testStore(t testing.TB) (*Store, model.Scope) {
 	t.Helper()
 	url := testURL(t, "TEST_DATABASE_URL")
 	migration := testURL(t, "TEST_MIGRATION_DATABASE_URL")

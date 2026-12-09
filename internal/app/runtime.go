@@ -117,7 +117,28 @@ func (r *Runtime) Process(ctx context.Context, item store.Inbox) error {
 	var jobs []store.Job
 	var handled bool
 	var e error
-	if r.Commands != nil {
+	m, isMessage := telegram.Normalize(r.BotID, u)
+	var snap *checker.Snapshot
+	var decision model.Decision
+	if isMessage && m.ChatID < 0 {
+		snap, _ = r.Snapshots.Pin(m.BotID, m.ChatID)
+		if snap == nil {
+			if p, err := r.Store.LoadPolicy(ctx, m.Scope); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			} else if err == nil && p.Lifecycle == "ACTIVE" {
+				return checker.ErrPolicyUnavailable
+			}
+		}
+		if snap != nil && m.UserID > 0 {
+			decision, e = r.evaluate(ctx, &m, snap)
+			if e != nil {
+				return e
+			}
+		}
+	}
+	// Content and shared quotas apply before recognized group commands can cause
+	// effects. Private workflows remain the management route when group text is locked.
+	if r.Commands != nil && (snap == nil || m.UserID <= 0 || decision.Action == "ALLOW") {
 		handled, actions, jobs, e = r.Commands(ctx, u)
 		if e != nil {
 			return e
@@ -125,11 +146,14 @@ func (r *Runtime) Process(ctx context.Context, item store.Inbox) error {
 	}
 	if handled {
 		return r.Store.ProcessInbox(ctx, item, func(tx *store.Tx) error {
-			if msg, ok := telegram.Normalize(r.BotID, u); ok && msg.ChatID < 0 && msg.UserID > 0 {
-				if snap, exists := r.Snapshots.Pin(msg.BotID, msg.ChatID); exists {
-					if e := tx.Aggregate(ctx, msg, model.Decision{Scope: msg.Scope, Revision: snap.Revision(), Action: "ALLOW"}); e != nil {
+			if snap != nil && m.UserID > 0 {
+				if m.User != nil {
+					if e := tx.UpsertUser(ctx, *m.User); e != nil {
 						return e
 					}
+				}
+				if e := tx.Aggregate(ctx, m, decision); e != nil {
+					return e
 				}
 			}
 			for _, a := range actions {
@@ -178,47 +202,16 @@ func (r *Runtime) Process(ctx context.Context, item store.Inbox) error {
 		}
 		return r.Store.FinishInbox(ctx, item, "PROCESSED", "")
 	}
-	m, ok := telegram.Normalize(r.BotID, u)
-	if !ok || m.ChatID >= 0 {
+	if !isMessage || m.ChatID >= 0 || snap == nil {
 		return r.Store.FinishInbox(ctx, item, "PROCESSED", "")
-	}
-	snap, ok := r.Snapshots.Pin(m.BotID, m.ChatID)
-	if !ok {
-		if _, e := r.Store.LoadPolicy(ctx, m.Scope); errors.Is(e, store.ErrNotFound) {
-			return r.Store.FinishInbox(ctx, item, "PROCESSED", "")
-		} else if e != nil {
-			return e
-		}
-		return checker.ErrPolicyUnavailable
 	}
 	if m.UserID <= 0 {
 		return r.Store.ProcessInbox(ctx, item, func(tx *store.Tx) error {
 			return tx.Audit(ctx, m.Scope, 0, "UNSUPPORTED_SENDER", "IGNORED", map[string]any{"update_id": m.UpdateID})
 		})
 	}
-	if _, on := snap.Lock("BOTADDER", time.Now()); on && len(m.NewMembers) > 0 {
-		var status telegram.MemberStatus
-		if e = r.Telegram.Get(ctx, "getChatMember", map[string]int64{"chat_id": m.ChatID, "user_id": m.UserID}, &status); e != nil {
-			return e
-		}
-		m.TelegramAdminKnown = true
-		m.IsTelegramAdmin = status.Status == "administrator" || status.Status == "creator"
-	}
-	start := time.Now()
-	decision, e := r.Checker.EvaluatePinned(ctx, m, snap)
-	r.Metrics.Observe(time.Since(start))
-	r.Metrics.Inc("checker_messages_processed_total")
-	r.Metrics.Inc("checker_snapshot_lookups_total")
-	if e != nil {
-		r.Metrics.Inc("checker_stateful_dependency_failures_total")
-		return e
-	}
-	if len(decision.Violations) > 0 {
-		r.Metrics.Inc("checker_violations_total")
-	}
-	r.Metrics.Inc("checker_decisions_total")
 	actions = DecisionActions(decision)
-	if r.Engagement != nil {
+	if r.Engagement != nil && decision.Action == "ALLOW" {
 		extra, e := r.Engagement.Build(ctx, u, m, snap)
 		if e != nil {
 			return e
@@ -397,7 +390,7 @@ func (r *Runtime) actionLoop(ctx context.Context) {
 				result = r.Telegram.Call(callctx, a.Method, payload)
 				cancel()
 			}
-			outcome := store.ActionOutcome{Status: result.Status, ErrorCode: result.ErrorCode}
+			outcome := store.ActionOutcome{Status: result.Status, ErrorCode: result.ErrorCode, StickerFileID: result.StickerFileID, StickerUniqueID: result.StickerUniqueID}
 			switch result.Status {
 			case "RETRY":
 				outcome.Status = "RETRYABLE_FAILURE"
@@ -416,10 +409,12 @@ func (r *Runtime) actionLoop(ctx context.Context) {
 			}
 			if result.Status == "SUCCEEDED" {
 				var message struct {
-					ID int64 `json:"message_id"`
+					ID         int64  `json:"message_id"`
+					InviteLink string `json:"invite_link"`
 				}
 				_ = json.Unmarshal(result.Data, &message)
 				outcome.MessageID = message.ID
+				outcome.InviteLink = message.InviteLink
 			}
 			cleanup, done := context.WithTimeout(context.Background(), 3*time.Second)
 			e = r.Store.FinishAction(cleanup, a, attempt, outcome)
@@ -488,4 +483,47 @@ func memberEvent(old, current string) string {
 		}
 	}
 	return ""
+}
+
+// evaluate receives the one pinned snapshot and performs no ordinary policy read.
+func (r *Runtime) evaluate(ctx context.Context, m *model.Message, snap *checker.Snapshot) (model.Decision, error) {
+	hasBot := false
+	for _, u := range m.NewMembers {
+		hasBot = hasBot || u.IsBot
+	}
+	if _, on := snap.Lock("BOTADDER", time.Now()); on && hasBot {
+		var status telegram.MemberStatus
+		if e := r.Telegram.Get(ctx, "getChatMember", map[string]int64{"chat_id": m.ChatID, "user_id": m.UserID}, &status); e != nil {
+			return model.Decision{}, e
+		}
+		if status.User.ID != m.UserID {
+			return model.Decision{}, errors.New("Telegram adder identity mismatch")
+		}
+		m.TelegramAdminKnown = true
+		m.IsTelegramAdmin = status.Status == "administrator" || status.Status == "creator"
+	}
+	start := time.Now()
+	d, e := r.Checker.EvaluatePinned(ctx, *m, snap)
+	r.Metrics.Observe(time.Since(start))
+	r.Metrics.Inc("checker_messages_processed_total")
+	r.Metrics.Inc("checker_snapshot_lookups_total")
+	if e != nil {
+		if errors.Is(e, checker.ErrPolicyUnavailable) {
+			r.Metrics.Inc("checker_policy_unavailable_total")
+		}
+		return d, e
+	}
+	if d.Status != "COMPLETE" {
+		return d, checker.ErrPolicyUnavailable
+	}
+	if len(d.Violations) > 0 {
+		r.Metrics.Inc("checker_violations_total")
+		for _, v := range d.Violations {
+			if v.Checker == "FILTER" {
+				r.Metrics.Inc("checker_filter_matches_total")
+			}
+		}
+	}
+	r.Metrics.Inc("checker_decisions_total")
+	return d, nil
 }

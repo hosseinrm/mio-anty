@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-migration_file="$(docker compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["secrets"]["migration_database_url"]["file"])')"
+migration_file="$(docker compose config --format json | python3 -c 'import json,sys; import pathlib; print(pathlib.Path(json.load(sys.stdin)["secrets"]["database_url"]["file"]).with_name("migration_database_url"))')"
 [[ -f "$migration_file" ]] || { echo 'Missing migration secret; run scripts/init-secrets.py first.' >&2; exit 1; }
 docker compose config --quiet
 docker compose build app

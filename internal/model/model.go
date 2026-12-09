@@ -30,7 +30,10 @@ type Member struct {
 	Permissions map[string]bool `json:"permissions,omitempty"`
 	Exemptions  map[string]bool `json:"exemptions,omitempty"`
 	// Restrictions force a checker to apply even where the role normally bypasses it.
-	Restrictions map[string]bool `json:"restrictions,omitempty"`
+	Restrictions       map[string]bool      `json:"restrictions,omitempty"`
+	PermissionExpires  map[string]time.Time `json:"permission_expires,omitempty"`
+	ExemptionExpires   map[string]time.Time `json:"exemption_expires,omitempty"`
+	RestrictionExpires map[string]time.Time `json:"restriction_expires,omitempty"`
 }
 
 type Lock struct {
@@ -163,4 +166,10 @@ type Decision struct {
 	DurationSeconds int         `json:"duration_seconds,omitempty"`
 	Violations      []Violation `json:"violations,omitempty"`
 	Reason          string      `json:"reason"`
+}
+
+// PolicyHead is control-plane revision metadata, never a second policy payload.
+type PolicyHead struct {
+	Scope
+	Revision int64
 }

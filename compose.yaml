@@ -30,11 +30,13 @@ services:
       WORKERS: ${WORKERS:-4}
       BOT_TOKEN_FILE: /run/secrets/bot_token
       WEBHOOK_SECRET_FILE: /run/secrets/webhook_secret
+      DATA_ENCRYPTION_KEY_FILE: /run/secrets/data_encryption_key
     secrets:
       - database_url
       - redis_password
       - bot_token
       - webhook_secret
+      - data_encryption_key
     ports:
       - '127.0.0.1:${APP_PORT:-8080}:8080'
     networks: [tgm-backend, tgm-egress]
@@ -72,7 +74,7 @@ services:
       retries: 20
     logging: *logging
   redis:
-    image: redis:8.2.9@sha256:66b7f4c2f3c6ef1b298bbd7b13c806bc6f71e61f1136a4f58710daf2cb053b21
+    image: redis:8.2.13@sha256:6958cfe3442d4b115602fcba225504639ce0044f8839dd7f0923220ce9acfc15
     platform: linux/amd64
     restart: unless-stopped
     command: [redis-server, --appendonly, 'yes', --appendfsync, everysec, --maxmemory-policy, noeviction, --aclfile, /run/secrets/redis_acl, --protected-mode, 'yes']
@@ -110,5 +112,7 @@ secrets:
     file: ${SECRETS_DIR:-./.secrets}/redis.acl
   bot_token:
     file: ${SECRETS_DIR:-./.secrets}/bot_token
+  data_encryption_key:
+    file: ${SECRETS_DIR:-./.secrets}/data_encryption_key
   webhook_secret:
     file: ${SECRETS_DIR:-./.secrets}/webhook_secret

@@ -10,6 +10,7 @@ import (
 	"groupmanager/internal/telegram"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func (e *Engine) menu(ctx context.Context, k commandContext) (Result, error) {
@@ -17,7 +18,7 @@ func (e *Engine) menu(ctx context.Context, k commandContext) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return e.replyMarkup(k, "Telegram Group Manager\nRegister a group: add this bot as administrator, send gpid inside the group, then send its numeric ID here. Only the original Telegram creator may register it.", keyboard([]button{{"Group Settings", "s:" + s.ID + ":groups"}, {"Bot Guide", "s:" + s.ID + ":guide"}, {"Language Selection", "s:" + s.ID + ":language"}, {"Support Group", "s:" + s.ID + ":support"}, {"Add Bot to Group", "s:" + s.ID + ":setup"}})), nil
+	return e.rootMenu(k, s), nil
 }
 func (e *Engine) register(ctx context.Context, k commandContext, group int64) (Result, error) {
 	scope := model.Scope{BotID: e.BotID, ChatID: group}
@@ -56,113 +57,153 @@ func (e *Engine) register(ctx context.Context, k commandContext, group int64) (R
 	}
 	return e.reply(k, fmt.Sprintf("Group %d registered and active. This private chat now manages that group. Send Settings or Panel PV.", group)), nil
 }
+
+// callbackData includes the workflow version so a rendered button can be used
+// at most once for mutation. Compact permission indexes keep Telegram's 64-byte
+// callback limit even with a 128-bit random session identifier.
+func callbackData(s redisstate.Session, op string, args ...string) string {
+	data := fmt.Sprintf("s:%s:%d:%s", s.ID, s.Version, op)
+	if len(args) > 0 {
+		data += ":" + strings.Join(args, ":")
+	}
+	return data
+}
+func parseCallback(data string, s redisstate.Session) (string, []string, bool) {
+	parts := strings.Split(data, ":")
+	if len(parts) < 4 || parts[0] != "s" || parts[1] != s.ID {
+		return "", nil, false
+	}
+	version, err := strconv.Atoi(parts[2])
+	if err != nil || version != s.Version {
+		return "", nil, false
+	}
+	return parts[3], parts[4:], true
+}
+func inputSession(kind string) bool {
+	switch kind {
+	case "FILTER", "WELCOME_TEXT", "FORCE_ADD_TEXT", "FORCE_JOIN_TEXT", "RULES", "LINK", "WELCOME_MEDIA", "ANSWER":
+		return true
+	}
+	return false
+}
+
+type panelEvent struct {
+	UpdateID int64  `json:"update_id"`
+	Callback string `json:"callback"`
+}
+type panelState struct {
+	Target    int64       `json:"target"`
+	Pending   *panelEvent `json:"pending,omitempty"`
+	Completed *panelEvent `json:"completed,omitempty"`
+}
+
 func (e *Engine) callback(ctx context.Context, k commandContext) (Result, error) {
-	parts := strings.Split(k.u.Callback.Data, ":")
-	if len(parts) < 3 || parts[0] != "s" {
-		return e.reply(k, "Invalid interaction."), nil
+	if e.Redis == nil {
+		k.scope.ChatID = 0
+		return e.reply(k, "Interactions are temporarily unavailable."), nil
 	}
 	s, err := e.Redis.GetSession(ctx, e.BotID, k.actor, k.m.Chat.ID)
-	if err != nil || s.ID != parts[1] {
+	if err != nil {
+		k.scope.ChatID = 0
 		return e.reply(k, "This interaction expired or belongs to another user/context."), nil
 	}
 	k.scope = s.Scope
-	op := parts[2]
+	var panel panelState
+	resume := false
+	if s.Kind == "UPANEL" && json.Unmarshal(s.Data, &panel) == nil {
+		if panel.Completed != nil && panel.Completed.UpdateID == k.u.ID && panel.Completed.Callback == k.u.Callback.Data {
+			p, err := e.read(ctx, k, "MANAGE_PERMISSIONS")
+			if err != nil {
+				return e.deniedOrError(ctx, k, err)
+			}
+			return e.upanel(k, s, p, panel.Target), nil
+		}
+		resume = panel.Pending != nil && panel.Pending.UpdateID == k.u.ID && panel.Pending.Callback == k.u.Callback.Data
+	}
+	rendered := s
+	if resume {
+		rendered.Version--
+	}
+	op, args, valid := parseCallback(k.u.Callback.Data, rendered)
+	if !valid {
+		return e.reply(k, "This interaction expired or has already been used. Open a fresh panel."), nil
+	}
+	k.scope = s.Scope
 	if op == "finish" {
+		if len(args) != 0 {
+			return e.reply(k, "Invalid interaction."), nil
+		}
+		if _, err = e.Redis.Advance(ctx, s, s.Step, s.Data); err != nil {
+			return e.reply(k, "This interaction has already been used."), nil
+		}
 		if err = e.Redis.EndSession(ctx, s); err != nil {
 			return Result{}, err
 		}
 		return e.reply(k, "Session finished."), nil
 	}
 	if s.Kind == "MENU" {
-		switch op {
-		case "groups":
-			scopes, err := e.Store.ListScopes(ctx, e.BotID)
-			if err != nil {
-				return Result{}, err
-			}
-			buttons := []button{}
-			for _, sc := range scopes {
-				p, err := e.Store.LoadPolicy(ctx, sc)
-				if err == nil && authorized(p, k.actor, "MANAGE_GROUP") {
-					buttons = append(buttons, button{fmt.Sprint(sc.ChatID), "s:" + s.ID + ":group:" + strconv.FormatInt(sc.ChatID, 10)})
-				}
-			}
-			if len(buttons) == 0 {
-				return e.reply(k, "No authorized registered groups. Send the numeric supergroup ID to register it."), nil
-			}
-			return e.replyMarkup(k, "Choose a registered group.", keyboard(buttons)), nil
-		case "group":
-			if len(parts) != 4 {
-				return e.reply(k, "Invalid group selection."), nil
-			}
-			chat, err := strconv.ParseInt(parts[3], 10, 64)
-			if err != nil || chat >= 0 {
-				return e.reply(k, "Invalid group."), nil
-			}
-			sc := model.Scope{BotID: e.BotID, ChatID: chat}
-			p, err := e.Store.LoadPolicy(ctx, sc)
-			if err != nil {
-				return Result{}, err
-			}
-			if !authorized(p, k.actor, "MANAGE_GROUP") {
-				return e.reply(k, "Permission denied."), nil
-			}
-			_, err = e.Redis.StartSession(ctx, redisstate.Session{Scope: sc, UserID: k.actor, ContextChatID: k.m.Chat.ID, Kind: "GROUP", Step: "SELECTED"})
-			if err != nil {
-				return Result{}, err
-			}
-			return e.reply(k, fmt.Sprintf("Selected group %d. Send Settings or a documented command.", chat)), nil
-		case "language":
-			return e.reply(k, "English is currently available. The other 11 documented languages require translated content (SRS OQ-17)."), nil
-		case "support":
-			return e.reply(k, "No operator support-group URL has been configured."), nil
-		case "setup":
-			return e.reply(k, "Add this bot to a supergroup as administrator, send gpid inside it, and send that numeric ID here."), nil
-		case "guide":
-			return e.reply(k, "Help categories: Locks, Tabchis, Settings, Punishing, User Panel, Promote & Demoting, Clearing, Filter Words, Greeting, ForceAdd, Statistics, ForceJoin, Auto-Answer, Fun & Utilize. Send a documented command; unavailable source behavior returns an explicit explanation."), nil
-		}
+		return e.menuCallback(ctx, k, s, op, args)
 	}
-	if s.Kind == "UPANEL" && (op == "p" || op == "r") && len(parts) == 4 {
-		var d struct {
-			Target int64 `json:"target"`
-		}
-		if json.Unmarshal(s.Data, &d) != nil || d.Target <= 0 {
+	if s.Kind == "UPANEL" && s.Step == "EDIT" && (op == "p" || op == "r") && len(args) == 1 {
+		d := panel
+		if d.Target <= 0 {
 			return e.reply(k, "Invalid panel state."), nil
 		}
-		permission := parts[3]
+		permission := args[0]
+		if op == "p" {
+			index, err := strconv.Atoi(permission)
+			if err != nil || index < 0 || index >= len(managementPermissions) {
+				return e.reply(k, "Unknown permission."), nil
+			}
+			permission = managementPermissions[index]
+		} else {
+			known := false
+			for _, code := range checkerCodes() {
+				if code == permission {
+					known = true
+				}
+			}
+			if !known {
+				return e.reply(k, "Unknown content restriction."), nil
+			}
+		}
+		// Reserve the rendered version before touching the durable policy. A
+		// concurrent click cannot invert the same permission a second time.
+		next := s
+		if !resume {
+			d.Pending = &panelEvent{UpdateID: k.u.ID, Callback: k.u.Callback.Data}
+			reserved, _ := json.Marshal(d)
+			next, err = e.Redis.Advance(ctx, s, s.Step, reserved)
+			if err != nil {
+				return e.reply(k, "This panel has already changed. Open a fresh UPanel."), nil
+			}
+		}
 		result, err := e.change(ctx, k, "MANAGE_PERMISSIONS", func(p *model.Policy) error {
 			if d.Target == p.OwnerID {
 				return input("Owner permissions cannot be changed.")
 			}
 			m := p.Members[d.Target]
 			if op == "p" {
-				known := false
-				for _, v := range managementPermissions {
-					if v == permission {
-						known = true
-					}
-				}
-				if !known || m.Role != "MODERATOR" {
-					return input("Unknown permission or target is not a Moderator.")
+				if m.Role != "MODERATOR" {
+					return input("Target is not a Moderator.")
 				}
 				if m.Permissions == nil {
 					m.Permissions = map[string]bool{}
 				}
-				m.Permissions[permission] = !m.Permissions[permission]
+				m.Permissions[permission] = !activeOverlay(m.Permissions, m.PermissionExpires, permission, time.Now().UTC())
+				delete(m.PermissionExpires, permission)
 			} else {
-				known := false
-				for _, v := range checkerCodes() {
-					if v == permission {
-						known = true
-					}
-				}
-				if !known {
-					return input("Unknown content restriction.")
-				}
 				if m.Restrictions == nil {
 					m.Restrictions = map[string]bool{}
 				}
-				m.Restrictions[permission] = !m.Restrictions[permission]
+				m.Restrictions[permission] = !activeOverlay(m.Restrictions, m.RestrictionExpires, permission, time.Now().UTC())
+				delete(m.RestrictionExpires, permission)
+			}
+			if p.Members == nil {
+				p.Members = map[int64]model.Member{}
+			}
+			if m.Role == "" {
+				m.Role = "REGULAR"
 			}
 			p.Members[d.Target] = m
 			return nil
@@ -170,19 +211,33 @@ func (e *Engine) callback(ctx context.Context, k commandContext) (Result, error)
 		if err != nil {
 			return result, err
 		}
-		if _, err = e.Redis.Advance(ctx, s, s.Step, s.Data); err != nil {
+		d.Pending = nil
+		d.Completed = &panelEvent{UpdateID: k.u.ID, Callback: k.u.Callback.Data}
+		cleared, _ := json.Marshal(d)
+		next, err = e.Redis.Advance(ctx, next, next.Step, cleared)
+		if err != nil {
 			return Result{}, err
 		}
-		return result, nil
+		if !result.Saved {
+			return result, nil
+		}
+		p, err := e.read(ctx, k, "MANAGE_PERMISSIONS")
+		if err != nil {
+			return e.deniedOrError(ctx, k, err)
+		}
+		return e.upanel(k, next, p, d.Target), nil
 	}
-	if s.Kind == "ANSWER" && op == "audience" && len(parts) == 4 {
-		audience := parts[3]
-		if audience != "ALL" && audience != "PROMOTED" && audience != "OWNERS" {
+	if s.Kind == "ANSWER" && s.Step == "AUDIENCE" && op == "audience" && len(args) == 1 {
+		if _, err = e.read(ctx, k, "MANAGE_ENGAGEMENT"); err != nil {
+			return e.deniedOrError(ctx, k, err)
+		}
+		audience := map[string]string{"all": "ALL_USERS", "promoted": "PROMOTED_ONLY", "owners": "OWNERS_ONLY"}[args[0]]
+		if audience == "" {
 			return e.reply(k, "Invalid audience."), nil
 		}
 		data, _ := json.Marshal(map[string]string{"audience": audience})
 		if _, err = e.Redis.Advance(ctx, s, "TRIGGER", data); err != nil {
-			return Result{}, err
+			return e.reply(k, "This audience was already selected."), nil
 		}
 		return e.reply(k, "Send the trigger word or phrase."), nil
 	}
@@ -207,7 +262,7 @@ func (e *Engine) sessionInput(ctx context.Context, k commandContext, s redisstat
 		name := map[string]string{"WELCOME_TEXT": "setwelcome", "FORCE_ADD_TEXT": "setforceaddtext", "FORCE_JOIN_TEXT": "setforcejointext", "RULES": "setrules", "LINK": "setlink"}[s.Kind]
 		k.c = Command{Name: name, RawArgs: k.m.Text, Args: strings.Fields(k.m.Text)}
 		res, err := e.engagementCommand(ctx, k)
-		if err == nil {
+		if err == nil && res.Saved {
 			_ = e.Redis.EndSession(ctx, s)
 		}
 		return res, err
@@ -221,7 +276,7 @@ func (e *Engine) sessionInput(ctx context.Context, k commandContext, s redisstat
 				putOption(p, "WELCOME", v)
 				return nil
 			})
-			if err == nil {
+			if err == nil && res.Saved {
 				_ = e.Redis.EndSession(ctx, s)
 			}
 			return res, err

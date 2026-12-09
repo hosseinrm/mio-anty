@@ -17,7 +17,7 @@ scripts/deploy.sh
 scripts/smoke.sh
 ```
 
-The init command refuses to overwrite an existing secret directory. If `.secrets` already exists, keep its credentials. Development mode cannot call a real Telegram bot. Set a distinct `COMPOSE_PROJECT_NAME` and `APP_PORT` in `.env` when another stack uses port 8080. Do not reuse production data or credentials for tests.
+The init command refuses to overwrite an existing secret directory. To add the encryption key to an existing installation without replacing credentials, run `python3 scripts/init-secrets.py --add-encryption-key` once; an existing key is never overwritten. If `.secrets` already exists, keep its credentials. Development mode cannot call a real Telegram bot. Set a distinct `COMPOSE_PROJECT_NAME` and `APP_PORT` in `.env` when another stack uses port 8080. Do not reuse production data or credentials for tests.
 
 The application ingress is `127.0.0.1:8080` by default. Internal endpoints:
 
@@ -31,7 +31,7 @@ PostgreSQL and Redis have no host port mappings. All three services join the pri
 
 ## Configuration and credentials
 
-`BOT_ID`, `WORKERS`, `REDIS_POOL_SIZE` and `APP_PORT` are non-secret Compose configuration in `.env`. Set `BOT_ID` to the numeric ID from the bot identity before real use. The application reads `DATABASE_URL_FILE`, `REDIS_PASSWORD_FILE`, `BOT_TOKEN_FILE` and `WEBHOOK_SECRET_FILE`. Host development may use the corresponding environment values. Never print these values or commit `.env` or `.secrets`.
+`BOT_ID`, `WORKERS`, `REDIS_POOL_SIZE` and `APP_PORT` are non-secret Compose configuration in `.env`. Set `BOT_ID` to the numeric ID from the bot identity before real use. The application reads `DATABASE_URL_FILE`, `REDIS_PASSWORD_FILE`, `BOT_TOKEN_FILE` and `WEBHOOK_SECRET_FILE` and `DATA_ENCRYPTION_KEY_FILE`. Host development may use the corresponding environment values. Never print these values or commit `.env` or `.secrets`.
 
 The secret generator creates a mode-0700 parent directory. Individual files are mode 0444 so their read-only Compose secret mounts can be read by the non-root application and database/cache users; the protected parent prevents host users from traversing to them. Operators may use their own secret manager and stricter ownership-aware bind mounts instead.
 
@@ -50,11 +50,11 @@ docker compose build app
 python3 professional-go-dockerization/scripts/verify_target.py --image tgm-v1:local --binary-path /app/tgm
 ```
 
-`--core` is the local formatting, module integrity, vet, unit/race and Compose configuration subset. `scripts/ci.sh --full` additionally requires installed `govulncheck` and `trivy`, real integration-test endpoints, the Docker build and image scan. Missing scanners or integration configuration fail that full gate explicitly; they are not recorded as passes. No script installs system tools, publishes an image or pushes code.
+`--core` runs formatting, module integrity, vet, unit/race and Compose configuration checks. `scripts/ci.sh --full` also runs `govulncheck`, real PostgreSQL/Redis integration tests, a Docker build, platform verification, and Trivy source and image scans. It needs a populated Go module cache (set `GO_MODULE_CACHE` if the default path is unavailable), a cached Trivy database and the pinned scanner image. Set `GOVULNCHECK` to an existing executable if it is not at `.engineering/tools/govulncheck`. Integration uses an isolated temporary database on the private Compose network and deletes only that database after the run; use synthetic credentials and an isolated local stack. Missing prerequisites fail the gate; no script installs system tools, publishes an image or pushes code.
 
 The image uses a pure-Go build and a pinned distroless static Debian 13 non-root runtime. This preserves TLS roots, timezone/user assets and removes the build toolchain/shell from the shipped image. The executable's own `healthcheck` command probes liveness. CGO-disabled compatibility, exact image architecture, executable linkage, DNS/TLS and real service flows must be verified for the final build; a Dockerfile declaration alone is not evidence.
 
-Pinned image digests appear in `Dockerfile` and `compose.yaml`. The versions were selected from locally available images and checked against official image documentation. Refresh versions/digests deliberately after vulnerability and compatibility checks; cached Redis 8.2.9 is older than the current 8.2 maintenance patch observed during implementation. Do not infer an up-to-date vulnerability scan from a digest pin. See [official Go image](https://hub.docker.com/_/golang), [PostgreSQL image](https://hub.docker.com/_/postgres), [Redis image](https://hub.docker.com/_/redis), and [distroless runtime documentation](https://github.com/GoogleContainerTools/distroless).
+Pinned image digests appear in `Dockerfile` and `compose.yaml`. The versions were selected from locally available images and checked against official image documentation. Refresh versions/digests deliberately after vulnerability and compatibility checks; Redis is pinned to 8.2.13. Do not infer an up-to-date vulnerability scan from a digest pin. See [official Go image](https://hub.docker.com/_/golang), [PostgreSQL image](https://hub.docker.com/_/postgres), [Redis image](https://hub.docker.com/_/redis), and [distroless runtime documentation](https://github.com/GoogleContainerTools/distroless).
 
 ## Production deployment
 
@@ -78,7 +78,7 @@ scripts/restore-test.sh
 scripts/restore.sh backups/SELECTED_BACKUP.dump tgm_restore_recovery
 ```
 
-Backups are custom-format PostgreSQL dumps, created atomically under mode-0700/0600 local permissions. Set `BACKUP_DIR` to an approved destination; copy backups off-host, define retention and schedule the command through the operator's existing scheduler. Alert on a nonzero backup exit. Redis AOF is not a PostgreSQL backup.
+Backups are custom-format PostgreSQL dumps, created atomically under mode-0700/0600 local permissions. Set `BACKUP_DIR` to an approved destination; copy backups off-host, define retention and schedule the command through the operator's existing scheduler. Alert on a nonzero backup exit. Redis AOF is not a PostgreSQL backup. Back up `data_encryption_key` separately and securely: encrypted group links cannot be recovered from the database backup without the same key. Never rotate or replace it without a tested re-encryption procedure.
 
 `restore.sh` restores to a new database whose name starts with `tgm_restore_`. It refuses existing databases and never replaces the primary database. Validate the restored database and tenant data, then deliberately update the runtime/migration DSNs to switch an application. `restore-test.sh` creates and drops only its own uniquely named disposable database, compares restored table counts, and retains the backup. A complete recovery drill must also verify application and policy/action continuity; table count alone is a structural restore check.
 

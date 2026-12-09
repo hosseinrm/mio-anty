@@ -15,10 +15,14 @@ type Chat struct {
 	Permissions json.RawMessage `json:"permissions,omitempty"`
 }
 type File struct {
-	ID string `json:"file_id"`
+	ID       string `json:"file_id"`
+	UniqueID string `json:"file_unique_id"`
 }
 type Sticker struct {
 	ID       string `json:"file_id"`
+	UniqueID string `json:"file_unique_id"`
+	SetName  string `json:"set_name"`
+	Emoji    string `json:"emoji"`
 	Animated bool   `json:"is_animated"`
 	Video    bool   `json:"is_video"`
 }

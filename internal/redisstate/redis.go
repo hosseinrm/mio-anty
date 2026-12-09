@@ -9,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 	"groupmanager/internal/model"
+	"groupmanager/internal/telemetry"
 )
 
 const Channel = "tgm:v1:policy:changed"
@@ -20,11 +22,14 @@ const Channel = "tgm:v1:policy:changed"
 var ErrConflict = errors.New("runtime state conflict")
 var ErrSession = errors.New("invalid or expired session")
 
-type Client struct{ R *redis.Client }
+type Client struct {
+	R       *redis.Client
+	Metrics *telemetry.Metrics
+}
 
 func New(addr, user, password string, pool int) *Client {
 	ensureLogging()
-	return &Client{redis.NewClient(&redis.Options{Addr: addr, Username: user, Password: password, PoolSize: pool, MinIdleConns: 1, DialTimeout: 2 * time.Second, ReadTimeout: 2 * time.Second, WriteTimeout: 2 * time.Second, MaxRetries: 0, DisableIdentity: true})}
+	return &Client{R: redis.NewClient(&redis.Options{Addr: addr, Username: user, Password: password, PoolSize: pool, MinIdleConns: 1, DialTimeout: 2 * time.Second, ReadTimeout: 2 * time.Second, WriteTimeout: 2 * time.Second, MaxRetries: 0, DisableIdentity: true})}
 }
 func (c *Client) Close() error                   { return c.R.Close() }
 func (c *Client) Ping(ctx context.Context) error { return c.R.Ping(ctx).Err() }
@@ -98,6 +103,11 @@ func (c *Client) Load(ctx context.Context, s model.Scope) (model.Policy, error) 
 const counterScript = `
 local t=redis.call('TIME')
 local now=t[1]*1000+math.floor(t[2]/1000)
+if ARGV[3]=='limit' then
+ redis.call('ZADD',KEYS[1],'NX',now,ARGV[2])
+ if redis.call('PTTL',KEYS[1])<0 then redis.call('PEXPIRE',KEYS[1],ARGV[1]) end
+ return redis.call('ZCARD',KEYS[1])
+end
 redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',now-ARGV[1])
 redis.call('ZADD',KEYS[1],'NX',now,ARGV[2])
 redis.call('PEXPIRE',KEYS[1],ARGV[1])
@@ -108,8 +118,14 @@ func (c *Client) Increment(ctx context.Context, s model.Scope, user int64, kind 
 		return 0, ErrConflict
 	}
 	key := fmt.Sprintf("tgm:v1:counter:%d:%d:%d:%s:%d", s.BotID, s.ChatID, user, kind, rev)
-	n, e := c.R.Eval(ctx, counterScript, []string{key}, window.Milliseconds(), event).Int64()
+	if c.Metrics != nil {
+		c.Metrics.Inc("checker_" + kind + "_counter_operations_total")
+	}
+	n, e := c.R.Eval(ctx, counterScript, []string{key}, window.Milliseconds(), event, kind).Int64()
 	if e != nil {
+		if c.Metrics != nil {
+			c.Metrics.Inc("checker_stateful_dependency_failures_total")
+		}
 		return 0, errors.New("Redis counter unavailable")
 	}
 	return n, nil
@@ -223,4 +239,46 @@ func (c *Client) CooldownFor(ctx context.Context, s model.Scope, trigger string,
 	}
 	n, e := c.R.Eval(ctx, cooldownScript, []string{fmt.Sprintf("tgm:v1:cooldown:%d:%d:%s", s.BotID, s.ChatID, trigger)}, event, d.Milliseconds()).Int()
 	return n == 1, e
+}
+
+// CurrentPolicies pipelines revision/complete-payload presence checks. It is
+// exclusively control-plane traffic, and avoids serial per-group round trips.
+func (c *Client) CurrentPolicies(ctx context.Context, heads []model.PolicyHead) (map[model.Scope]bool, error) {
+	type check struct {
+		rev     *redis.StringCmd
+		payload *redis.IntCmd
+	}
+	checks := make([]check, len(heads))
+	_, e := c.R.Pipelined(ctx, func(p redis.Pipeliner) error {
+		for i, h := range heads {
+			checks[i] = check{p.Get(ctx, ActiveKey(h.Scope)), p.Exists(ctx, RevisionKey(h.Scope, h.Revision))}
+		}
+		return nil
+	})
+	if e != nil && !errors.Is(e, redis.Nil) {
+		return nil, errors.New("Redis revision reconciliation unavailable")
+	}
+	out := make(map[model.Scope]bool, len(heads))
+	for i, h := range heads {
+		if checks[i].payload.Err() != nil {
+			return nil, errors.New("Redis payload reconciliation unavailable")
+		}
+		if e := checks[i].rev.Err(); e != nil && !errors.Is(e, redis.Nil) {
+			return nil, errors.New("Redis active reconciliation unavailable")
+		}
+		out[h.Scope] = checks[i].rev.Val() == fmt.Sprintf("%020d", h.Revision) && checks[i].payload.Val() == 1
+	}
+	return out, nil
+}
+func (c *Client) ServerEpoch(ctx context.Context) (string, error) {
+	info, e := c.R.Info(ctx, "server").Result()
+	if e != nil {
+		return "", errors.New("Redis server state unavailable")
+	}
+	for _, line := range strings.Split(info, "\n") {
+		if strings.HasPrefix(line, "run_id:") {
+			return strings.TrimSpace(strings.TrimPrefix(line, "run_id:")), nil
+		}
+	}
+	return "", errors.New("Redis server epoch unavailable")
 }

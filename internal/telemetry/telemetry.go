@@ -60,9 +60,17 @@ func Event(ctx context.Context, l *slog.Logger, level slog.Level, name, code str
 
 type Metrics struct {
 	values        sync.Map
+	gauges        sync.Map
 	durationCount atomic.Uint64
 	durationNS    atomic.Uint64
 	buckets       [8]atomic.Uint64
+}
+
+// Set is for bounded, application-defined metric names; identifiers and user
+// strings must never be incorporated in names or labels.
+func (m *Metrics) Set(name string, value int64) {
+	v, _ := m.gauges.LoadOrStore(name, &atomic.Int64{})
+	v.(*atomic.Int64).Store(value)
 }
 
 func (m *Metrics) Inc(name string) {
@@ -84,6 +92,7 @@ func (m *Metrics) Observe(d time.Duration) {
 func (m *Metrics) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 	m.values.Range(func(k, v any) bool { fmt.Fprintf(w, "%s %d\n", k.(string), v.(*atomic.Uint64).Load()); return true })
+	m.gauges.Range(func(k, v any) bool { fmt.Fprintf(w, "%s %d\n", k.(string), v.(*atomic.Int64).Load()); return true })
 	for i, b := range bounds {
 		fmt.Fprintf(w, "checker_evaluation_duration_seconds_bucket{le=\"%g\"} %d\n", b, m.buckets[i].Load())
 	}

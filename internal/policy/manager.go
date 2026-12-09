@@ -14,7 +14,7 @@ import (
 )
 
 type Repository interface {
-	ListScopes(context.Context, int64) ([]model.Scope, error)
+	ListPolicyHeads(context.Context, int64) ([]model.PolicyHead, error)
 	LoadPolicy(context.Context, model.Scope) (model.Policy, error)
 	MarkPolicyPublished(context.Context, model.Scope, int64) error
 }
@@ -29,6 +29,7 @@ type Manager struct {
 	reconcileMu sync.Mutex
 	lastErr     error
 	lastSuccess time.Time
+	redisEpoch  string
 }
 
 func (m *Manager) Refresh(ctx context.Context, s model.Scope) error {
@@ -68,18 +69,54 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 		}
 		m.mu.Unlock()
 	}
-	scopes, e := m.Store.ListScopes(ctx, m.BotID)
+	heads, e := m.Store.ListPolicyHeads(ctx, m.BotID)
 	if e != nil {
 		setResult(e)
 		return e
 	}
-	for _, s := range scopes {
-		if e = m.Refresh(ctx, s); e != nil {
+	epoch, e := m.Redis.ServerEpoch(ctx)
+	if e != nil {
+		setResult(e)
+		return e
+	}
+	if m.redisEpoch != "" && m.redisEpoch != epoch {
+		m.Metrics.Inc("redis_runtime_epoch_changes_total")
+		telemetry.Event(ctx, m.Logger, slog.LevelWarn, "redis.runtime.epoch.changed", "counter_continuity_unknown")
+	}
+	m.redisEpoch = epoch
+	current, e := m.Redis.CurrentPolicies(ctx, heads)
+	if e != nil {
+		setResult(e)
+		return e
+	}
+	var maxRevision, maxLag int64
+	for _, h := range heads {
+		if h.Revision > maxRevision {
+			maxRevision = h.Revision
+		}
+		if snap, ok := m.Registry.Pin(h.BotID, h.ChatID); ok {
+			if snap.Revision() > h.Revision {
+				e = errors.New("authoritative revision is behind local snapshot")
+				setResult(e)
+				return e
+			}
+			lag := h.Revision - snap.Revision()
+			if lag > maxLag {
+				maxLag = lag
+			}
+			if snap.Revision() == h.Revision && current[h.Scope] {
+				continue
+			}
+		}
+		if e = m.Refresh(ctx, h.Scope); e != nil {
 			setResult(e)
 			m.Metrics.Inc("checker_snapshot_load_failures_total")
 			return e
 		}
 	}
+	m.Metrics.Set("checker_active_groups", int64(m.Registry.Len()))
+	m.Metrics.Set("checker_snapshot_revision", maxRevision)
+	m.Metrics.Set("checker_snapshot_revision_lag", maxLag)
 	setResult(nil)
 	return nil
 }

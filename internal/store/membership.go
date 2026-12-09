@@ -105,11 +105,29 @@ func (s *Store) CheckRuntime(ctx context.Context) error {
 	if super || owns {
 		return errors.New("runtime database credential must not be superuser or database owner")
 	}
-	var n int
-	if err := s.Pool.QueryRow(ctx, "SELECT count(*) FROM information_schema.tables WHERE table_schema=ANY($1::text[])", []string{"platform", "identity", "moderation", "runtime", "telegram", "engagement", "automation", "analytics", "profile", "audit"}).Scan(&n); err != nil {
+	var unsafe bool
+	if err := s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_namespace n WHERE n.nspname=ANY($1::text[]) AND pg_has_role(current_user,n.nspowner,'MEMBER')) OR has_table_privilege(current_user,'audit.audit_events','UPDATE,DELETE,TRUNCATE')`, []string{"platform", "identity", "moderation", "runtime", "telegram", "engagement", "automation", "analytics", "profile", "audit"}).Scan(&unsafe); err != nil {
 		return err
 	}
-	if n < 50 {
+	if unsafe {
+		return errors.New("runtime database credential must not own business schemas or mutate audit history")
+	}
+	// Inspect catalogs so the deliberately inaccessible profile schema is still
+	// verified, while rejecting a missing required entity despite extra tables.
+	expected := []string{
+		"platform.bot_accounts", "platform.groups", "platform.group_bot_assignments", "platform.group_owner_links", "platform.group_capabilities", "platform.group_chat_id_aliases",
+		"identity.users", "identity.group_memberships", "identity.group_membership_events", "identity.role_definitions", "identity.permission_catalog", "identity.role_permissions", "identity.group_role_assignments", "identity.user_permission_overrides", "identity.user_exemptions",
+		"moderation.group_policies", "moderation.lock_policies", "moderation.strict_type_policies", "moderation.filter_terms", "moderation.warning_policies", "moderation.warning_records", "moderation.moderation_cases", "moderation.case_violations", "moderation.member_restrictions", "moderation.enforcement_actions",
+		"runtime.group_policy_heads", "runtime.policy_revisions", "runtime.policy_outbox", "runtime.command_receipts",
+		"telegram.webhook_states", "telegram.update_inbox", "telegram.action_jobs", "telegram.action_attempts",
+		"engagement.welcome_configs", "engagement.force_add_configs", "engagement.force_add_progress", "engagement.force_join_configs", "engagement.force_join_targets", "engagement.auto_answer_triggers", "engagement.auto_answer_responses", "engagement.group_rules", "engagement.group_links", "engagement.group_nicknames", "engagement.sticker_packs", "engagement.sticker_pack_items", "engagement.group_options",
+		"automation.scheduled_jobs", "automation.job_executions", "analytics.group_daily_stats", "analytics.user_daily_stats", "analytics.analytics_event_receipts", "profile.bot_user_profile_attributes", "profile.group_user_profile_attributes", "audit.audit_events",
+	}
+	var n int
+	if err := s.Pool.QueryRow(ctx, "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind IN ('r','p') AND n.nspname||'.'||c.relname=ANY($1::text[])", expected).Scan(&n); err != nil {
+		return err
+	}
+	if n != len(expected) {
 		return fmt.Errorf("database migrations incomplete: %s visible business tables", strconv.Itoa(n))
 	}
 	return nil

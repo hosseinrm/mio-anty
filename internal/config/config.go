@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
@@ -15,6 +16,7 @@ type Config struct {
 	HTTPAddr, DatabaseURL, MigrationDatabaseURL    string
 	RedisAddr, RedisUser, RedisPassword            string
 	BotToken, WebhookSecret, TelegramBaseURL       string
+	DataEncryptionKey                              string
 	BotID                                          int64
 	Workers, DBPoolSize, RedisPoolSize, MaxPending int
 	ShutdownTimeout, ReconcileInterval             time.Duration
@@ -37,7 +39,7 @@ func Value(name string) (string, error) {
 }
 func Load(mode string) (Config, error) {
 	c := Config{HTTPAddr: ":8080", RedisAddr: "redis:6379", TelegramBaseURL: "https://api.telegram.org", Workers: 4, DBPoolSize: 20, RedisPoolSize: 10, MaxPending: 100000, ShutdownTimeout: 30 * time.Second, ReconcileInterval: 5 * time.Second, LogLevel: "INFO"}
-	for k, p := range map[string]*string{"HTTP_ADDR": &c.HTTPAddr, "DATABASE_URL": &c.DatabaseURL, "MIGRATION_DATABASE_URL": &c.MigrationDatabaseURL, "REDIS_ADDR": &c.RedisAddr, "REDIS_USER": &c.RedisUser, "REDIS_PASSWORD": &c.RedisPassword, "BOT_TOKEN": &c.BotToken, "WEBHOOK_SECRET": &c.WebhookSecret, "TELEGRAM_BASE_URL": &c.TelegramBaseURL, "LOG_LEVEL": &c.LogLevel} {
+	for k, p := range map[string]*string{"HTTP_ADDR": &c.HTTPAddr, "DATABASE_URL": &c.DatabaseURL, "MIGRATION_DATABASE_URL": &c.MigrationDatabaseURL, "REDIS_ADDR": &c.RedisAddr, "REDIS_USER": &c.RedisUser, "REDIS_PASSWORD": &c.RedisPassword, "BOT_TOKEN": &c.BotToken, "WEBHOOK_SECRET": &c.WebhookSecret, "TELEGRAM_BASE_URL": &c.TelegramBaseURL, "LOG_LEVEL": &c.LogLevel, "DATA_ENCRYPTION_KEY": &c.DataEncryptionKey} {
 		v, e := Value(k)
 		if e != nil {
 			return c, e
@@ -83,6 +85,32 @@ func Load(mode string) (Config, error) {
 	u, e := url.Parse(c.TelegramBaseURL)
 	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))) {
 		return c, errors.New("TELEGRAM_BASE_URL requires HTTPS (loopback HTTP allowed for tests)")
+	}
+	if c.RedisUser == "" || c.RedisPassword == "" {
+		return c, errors.New("REDIS_USER and REDIS_PASSWORD required")
+	}
+	if len(c.WebhookSecret) > 256 {
+		return c, errors.New("WEBHOOK_SECRET exceeds 256 characters")
+	}
+	for _, r := range c.WebhookSecret {
+		if !strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-", r) {
+			return c, errors.New("WEBHOOK_SECRET has unsupported characters")
+		}
+	}
+	if c.DataEncryptionKey != "" {
+		key, e := hex.DecodeString(c.DataEncryptionKey)
+		if e != nil || len(key) != 32 {
+			return c, errors.New("invalid DATA_ENCRYPTION_KEY")
+		}
+	}
+	for k, p := range map[string]*time.Duration{"SHUTDOWN_TIMEOUT": &c.ShutdownTimeout, "RECONCILE_INTERVAL": &c.ReconcileInterval} {
+		if v := os.Getenv(k); v != "" {
+			d, e := time.ParseDuration(v)
+			if e != nil || d < time.Second || d > 5*time.Minute {
+				return c, fmt.Errorf("invalid %s", k)
+			}
+			*p = d
+		}
 	}
 	if c.LogLevel != "INFO" && c.LogLevel != "WARN" && c.LogLevel != "ERROR" && c.LogLevel != "DEBUG" {
 		return c, errors.New("invalid LOG_LEVEL")

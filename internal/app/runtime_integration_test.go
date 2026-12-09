@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -403,5 +404,49 @@ func TestRuntimeActionTenantPayloadBoundary(t *testing.T) {
 	action.Payload = changed
 	if e := f.r.Store.EnqueueAction(ctx, action); e == nil {
 		t.Error("conflicting payload reused immutable action identity")
+	}
+}
+
+func TestRuntimeChecksApplyBeforeRecognizedCommands(t *testing.T) {
+	f := newRuntimeFixture(t)
+	ctx := context.Background()
+	f.change(t, "fixture:command-filter", func(p *model.Policy) error {
+		p.Filters = []model.Filter{{Term: "blocked", Normalized: "blocked", MatchMode: "SUBSTRING", Action: "DELETE", Enabled: true}}
+		return nil
+	})
+	var calls atomic.Int64
+	f.r.Commands = func(context.Context, telegram.Update) (bool, []store.Action, []store.Job, error) {
+		calls.Add(1)
+		return true, nil, nil, nil
+	}
+	f.accept(t, f.message(1, "font blocked"))
+	if e := f.r.Process(ctx, *f.claim(t, 30*time.Second)); e != nil {
+		t.Fatal(e)
+	}
+	if calls.Load() != 0 {
+		t.Fatal("recognized command bypassed content filtering")
+	}
+	var methods []string
+	rows, e := f.r.Store.Pool.Query(ctx, "SELECT action_type FROM telegram.action_jobs WHERE bot_id=$1", f.scope.BotID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var method string
+		if e = rows.Scan(&method); e != nil {
+			t.Fatal(e)
+		}
+		methods = append(methods, method)
+	}
+	if len(methods) != 1 || methods[0] != "deleteMessage" {
+		t.Fatal("wrong filtered command actions", methods)
+	}
+	f.accept(t, f.message(2, "plain command"))
+	if e = f.r.Process(ctx, *f.claim(t, 30*time.Second)); e != nil {
+		t.Fatal(e)
+	}
+	if calls.Load() != 1 {
+		t.Fatal("allowed command never dispatched")
 	}
 }

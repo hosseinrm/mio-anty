@@ -45,21 +45,24 @@ func (e *Engine) policyCommand(ctx context.Context, k commandContext) (Result, e
 	isGroup := len(k.c.Args) > 0 && strings.EqualFold(k.c.Args[0], "Group")
 	if isGroup {
 		if _, err := e.read(ctx, k, "MANAGE_GROUP"); err != nil {
-			return e.deniedOrError(k, err)
+			return e.deniedOrError(ctx, k, err)
 		}
 		if k.c.Name == "lock" {
 			var chat telegram.Chat
 			if err := e.Telegram.Get(ctx, "getChat", map[string]any{"chat_id": k.scope.ChatID}, &chat); err != nil {
 				return Result{}, err
 			}
-			if len(chat.Permissions) == 0 {
+			if chat.ID != k.scope.ChatID || chat.Type != "supergroup" || len(chat.Permissions) == 0 {
 				return e.reply(k, "Telegram did not return prior group permissions; group lock rejected."), nil
 			}
 			previous = chat.Permissions
 		}
 	}
-	var restore json.RawMessage
-	result, err := e.change(ctx, k, "MANAGE_GROUP", func(p *model.Policy) error {
+	permission := "MANAGE_LOCKS"
+	if isGroup {
+		permission = "MANAGE_GROUP"
+	}
+	result, err := e.change(ctx, k, permission, func(p *model.Policy) error {
 		if p.Locks == nil {
 			p.Locks = map[string]model.Lock{}
 		}
@@ -108,7 +111,7 @@ func (e *Engine) policyCommand(ctx context.Context, k commandContext) (Result, e
 			}
 			action := strings.ToUpper(k.c.Args[0])
 			if action == "TMUTE" && k.c.Name == "floodmode" {
-				action = "MUTE"
+				return input("FloodMode TMute is unavailable: the source does not define a temporary mute duration. Use Mute for the documented permanent mode.")
 			}
 			if action != "MUTE" && action != "BAN" && action != "WARN" {
 				return input("Unsupported punishment mode.")
@@ -192,7 +195,6 @@ func (e *Engine) policyCommand(ctx context.Context, k commandContext) (Result, e
 					if json.Unmarshal(l.Parameters, &saved) != nil || len(saved.Previous) == 0 {
 						return input("No saved Telegram group permission state is available.")
 					}
-					restore = saved.Previous
 				}
 			}
 			if d.Code == "EMOJI" && !enabled {
@@ -213,20 +215,14 @@ func (e *Engine) policyCommand(ctx context.Context, k commandContext) (Result, e
 	if err != nil {
 		return result, err
 	}
-	if isGroup && len(result.Actions) > 0 && strings.Contains(string(result.Actions[0].Payload), "Configuration saved and active") {
-		permissions := any(map[string]bool{"can_send_messages": false, "can_send_audios": false, "can_send_documents": false, "can_send_photos": false, "can_send_videos": false, "can_send_video_notes": false, "can_send_voice_notes": false, "can_send_polls": false, "can_send_other_messages": false, "can_add_web_page_previews": false})
-		if k.c.Name == "unlock" {
-			permissions = restore
-		}
-		result.Actions = append(result.Actions, e.action(k, "setChatPermissions", map[string]any{"chat_id": k.scope.ChatID, "permissions": permissions, "use_independent_chat_permissions": true}, true, "group-permissions"))
-	}
+
 	return result, nil
 }
 func (e *Engine) filterCommand(ctx context.Context, k commandContext) (Result, error) {
 	if k.c.Name == "filterlist" {
 		p, err := e.read(ctx, k, "MANAGE_FILTERS")
 		if err != nil {
-			return e.deniedOrError(k, err)
+			return e.deniedOrError(ctx, k, err)
 		}
 		rows := []string{"Filter List:"}
 		for _, f := range p.Filters {
@@ -238,7 +234,7 @@ func (e *Engine) filterCommand(ctx context.Context, k commandContext) (Result, e
 	}
 	if k.c.Name == "filter" || k.c.Name == "panel pv" {
 		if _, err := e.read(ctx, k, "MANAGE_FILTERS"); err != nil {
-			return e.deniedOrError(k, err)
+			return e.deniedOrError(ctx, k, err)
 		}
 		chat := k.m.Chat.ID
 		if k.c.Name == "panel pv" {
@@ -251,7 +247,7 @@ func (e *Engine) filterCommand(ctx context.Context, k commandContext) (Result, e
 		dest := k
 		k.m = &telegram.Message{Chat: telegram.Chat{ID: chat}}
 		_ = dest
-		return e.replyMarkup(k, "Send one filter term per message. Finish ends this session; it also expires after 15 minutes.", keyboard([]button{{"Finish", "s:" + s.ID + ":finish"}})), nil
+		return e.replyMarkup(k, "Send one filter term per message. Finish ends this session; it also expires after 15 minutes.", keyboard([]button{{"Finish", callbackData(s, "finish")}})), nil
 	}
 	return e.change(ctx, k, "MANAGE_FILTERS", func(p *model.Policy) error { return mutateFilter(p, k.c.Name, k.c.RawArgs) })
 }

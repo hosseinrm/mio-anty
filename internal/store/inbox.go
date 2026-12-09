@@ -84,14 +84,21 @@ func (s *Store) ClaimInbox(ctx context.Context, worker string, lease time.Durati
 // ProcessInbox fences an old worker, atomically commits all transaction callback
 // effects and completion, and minimizes the sensitive payload immediately.
 func (s *Store) ProcessInbox(ctx context.Context, item Inbox, fn func(*Tx) error) error {
+	if item.BotID != s.BotID {
+		return ErrLeaseLost
+	}
 	return s.InTx(ctx, func(t *Tx) error {
-		var ok bool
-		err := t.conn.QueryRow(ctx, "SELECT true FROM telegram.update_inbox WHERE bot_id=$1 AND update_id=$2 AND lease_token=$3::uuid AND processing_status='PROCESSING' AND lease_until>now() FOR UPDATE", item.BotID, item.UpdateID, item.Token).Scan(&ok)
+		var chat *int64
+		err := t.conn.QueryRow(ctx, "SELECT tenant_chat_id FROM telegram.update_inbox WHERE bot_id=$1 AND update_id=$2 AND lease_token=$3::uuid AND processing_status='PROCESSING' AND lease_until>now() FOR UPDATE", item.BotID, item.UpdateID, item.Token).Scan(&chat)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrLeaseLost
 		}
 		if err != nil {
 			return err
+		}
+		t.inbox = &Inbox{BotID: item.BotID}
+		if chat != nil {
+			t.inbox.ChatID = *chat
 		}
 		if err = fn(t); err != nil {
 			return err
@@ -104,12 +111,15 @@ func (s *Store) ProcessInbox(ctx context.Context, item Inbox, fn func(*Tx) error
 	})
 }
 func (s *Store) RetryInbox(ctx context.Context, item Inbox, code string, next time.Time, terminal bool) error {
+	if item.BotID != s.BotID {
+		return ErrLeaseLost
+	}
 	status := "RETRYABLE_FAILURE"
 	if terminal {
 		status = "PERMANENT_FAILURE"
 	}
 	return s.InTx(ctx, func(t *Tx) error {
-		tag, err := t.conn.Exec(ctx, "UPDATE telegram.update_inbox SET processing_status=$4,last_error_code=$5,next_attempt_at=$6,lease_owner=NULL,lease_token=NULL,lease_until=NULL,payload=CASE WHEN $4='PERMANENT_FAILURE' THEN NULL ELSE payload END,payload_purged_at=CASE WHEN $4='PERMANENT_FAILURE' THEN now() ELSE payload_purged_at END WHERE bot_id=$1 AND update_id=$2 AND lease_token=$3::uuid AND processing_status='PROCESSING'", item.BotID, item.UpdateID, item.Token, status, sanitizedCode(code), next)
+		tag, err := t.conn.Exec(ctx, "UPDATE telegram.update_inbox SET processing_status=$4,last_error_code=$5,next_attempt_at=$6,lease_owner=NULL,lease_token=NULL,lease_until=NULL,payload=CASE WHEN $4='PERMANENT_FAILURE' THEN NULL ELSE payload END,payload_purged_at=CASE WHEN $4='PERMANENT_FAILURE' THEN now() ELSE payload_purged_at END WHERE bot_id=$1 AND update_id=$2 AND lease_token=$3::uuid AND processing_status='PROCESSING' AND lease_until>now()", item.BotID, item.UpdateID, item.Token, status, sanitizedCode(code), next)
 		if err != nil {
 			return err
 		}

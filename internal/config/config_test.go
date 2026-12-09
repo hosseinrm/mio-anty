@@ -25,6 +25,8 @@ func TestSecretFiles(t *testing.T) {
 func TestConfigValidation(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://test")
 	t.Setenv("BOT_ID", "123")
+	t.Setenv("REDIS_USER", "fixture")
+	t.Setenv("REDIS_PASSWORD", "synthetic-password")
 	t.Setenv("BOT_TOKEN", "123:canary")
 	t.Setenv("WEBHOOK_SECRET", "canary-secret-123456789")
 	if _, e := Load("serve"); e != nil {

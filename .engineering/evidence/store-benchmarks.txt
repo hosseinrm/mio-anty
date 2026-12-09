@@ -1,0 +1,15 @@
+goos: linux
+goarch: amd64
+pkg: groupmanager/internal/store
+cpu: 11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz
+BenchmarkPostgresRepositories/MembershipLookup-8         	      20	    112487 ns/op	     480 B/op	      13 allocs/op
+BenchmarkPostgresRepositories/RoleProjection-8           	      20	     88433 ns/op	     440 B/op	      10 allocs/op
+BenchmarkPostgresRepositories/PermissionProjection-8     	      20	     59044 ns/op	     579 B/op	      12 allocs/op
+BenchmarkPostgresRepositories/FilterLoad-8               	      20	    209735 ns/op	   17952 B/op	     905 allocs/op
+BenchmarkPostgresRepositories/PolicyBuild-8              	      20	   2052765 ns/op	   83989 B/op	     881 allocs/op
+BenchmarkPostgresRepositories/InboxClaim-8               	      20	    426195 ns/op	     861 B/op	      15 allocs/op
+BenchmarkPostgresRepositories/ActionClaim-8              	      20	   1484310 ns/op	    3248 B/op	      69 allocs/op
+BenchmarkPostgresRepositories/DueJobClaim-8              	      20	    275050 ns/op	    1780 B/op	      25 allocs/op
+BenchmarkPostgresRepositories/AnalyticsAggregate-8       	      20	    561172 ns/op	    1256 B/op	      33 allocs/op
+PASS
+ok  	groupmanager/internal/store	0.343s

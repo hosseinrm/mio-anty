@@ -22,7 +22,7 @@ func TestOutcomeClassification(t *testing.T) {
 			defer s.Close()
 			c := New("123:canary", s.URL)
 			defer c.Close()
-			r := c.Call(context.Background(), "sendMessage", map[string]any{"chat_id": 1, "text": "synthetic"})
+			r := c.Call(context.Background(), "deleteMessage", map[string]any{"chat_id": 1, "text": "synthetic"})
 			if r.Status != v.status {
 				t.Fatal(r)
 			}

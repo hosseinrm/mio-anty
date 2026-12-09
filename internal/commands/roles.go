@@ -18,7 +18,7 @@ func (e *Engine) roleCommand(ctx context.Context, k commandContext) (Result, err
 	if strings.HasSuffix(k.c.Name, "list") {
 		p, err := e.read(ctx, k, "MANAGE_ROLES")
 		if err != nil {
-			return e.deniedOrError(k, err)
+			return e.deniedOrError(ctx, k, err)
 		}
 		role := map[string]string{"modlist": "MODERATOR", "viplist": "VIP", "exemptlist": "EXEMPT", "ownerlist": "OWNER"}[k.c.Name]
 		lines := []string{role + " list:"}
@@ -27,7 +27,7 @@ func (e *Engine) roleCommand(ctx context.Context, k commandContext) (Result, err
 		} else {
 			ids := []int64{}
 			for uid, m := range p.Members {
-				if m.Role == role && (m.ExpiresAt == nil || m.ExpiresAt.After(time.Now())) {
+				if (m.Role == role || role == "EXEMPT" && hasExemptions(m)) && (m.ExpiresAt == nil || m.ExpiresAt.After(time.Now())) {
 					ids = append(ids, uid)
 				}
 			}
@@ -45,7 +45,7 @@ func (e *Engine) roleCommand(ctx context.Context, k commandContext) (Result, err
 	if k.c.Name == "upanel" {
 		p, err := e.read(ctx, k, "MANAGE_PERMISSIONS")
 		if err != nil {
-			return e.deniedOrError(k, err)
+			return e.deniedOrError(ctx, k, err)
 		}
 		if target.ID == p.OwnerID {
 			return e.reply(k, "The verified Owner cannot be changed through UPanel."), nil
@@ -130,15 +130,32 @@ func (e *Engine) upanel(k commandContext, s redisstate.Session, p model.Policy, 
 	m := p.Members[target]
 	buttons := []button{}
 	if m.Role == "MODERATOR" {
-		for _, permission := range managementPermissions {
-			buttons = append(buttons, button{fmt.Sprintf("%s: %t", permission, m.Permissions[permission]), "s:" + s.ID + ":p:" + permission})
+		for index, permission := range managementPermissions {
+			buttons = append(buttons, button{fmt.Sprintf("%s: %t", permission, activeOverlay(m.Permissions, m.PermissionExpires, permission, time.Now().UTC())), callbackData(s, "p", fmt.Sprint(index))})
 		}
 	}
 	for _, d := range checker.Definitions() {
 		if d.Supported && !d.Workflow {
-			buttons = append(buttons, button{fmt.Sprintf("Restrict %s: %t", d.Name, m.Restrictions[d.Code]), "s:" + s.ID + ":r:" + d.Code})
+			buttons = append(buttons, button{fmt.Sprintf("Restrict %s: %t", d.Name, activeOverlay(m.Restrictions, m.RestrictionExpires, d.Code, time.Now().UTC())), callbackData(s, "r", d.Code)})
 		}
 	}
-	buttons = append(buttons, button{"Finish", "s:" + s.ID + ":finish"})
+	buttons = append(buttons, button{"Finish", callbackData(s, "finish")})
 	return e.replyMarkup(k, fmt.Sprintf("UPanel for %d (%s). Changes require current Owner authority.", target, m.Role), keyboard(buttons))
+}
+
+func hasExemptions(m model.Member) bool {
+	for _, enabled := range m.Exemptions {
+		if enabled {
+			return true
+		}
+	}
+	return false
+}
+
+func activeOverlay(values map[string]bool, expiries map[string]time.Time, code string, now time.Time) bool {
+	if !values[code] {
+		return false
+	}
+	until, hasExpiry := expiries[code]
+	return !hasExpiry || now.Before(until)
 }

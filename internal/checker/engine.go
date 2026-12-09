@@ -126,7 +126,7 @@ func (e *Engine) EvaluatePinned(ctx context.Context, m model.Message, s *Snapsho
 		kind, code string
 		policy     model.CounterPolicy
 	}{{"flood", "FLOOD", s.policy.Flood}, {"limit", "LIMIT", s.policy.Limit}} {
-		if !guard.policy.Enabled || p.Bypasses(guard.code) {
+		if m.Edited || m.Service || !guard.policy.Enabled || p.Bypasses(guard.code) {
 			continue
 		}
 		if e.Counters == nil {

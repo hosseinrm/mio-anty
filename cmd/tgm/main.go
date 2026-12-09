@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"groupmanager/internal/app"
 	"groupmanager/internal/checker"
@@ -15,6 +16,7 @@ import (
 	"groupmanager/internal/telegram"
 	"groupmanager/internal/telemetry"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -47,7 +49,15 @@ func run() error {
 	}
 	if mode == "healthcheck" {
 		c := &http.Client{Timeout: 2 * time.Second}
-		resp, e := c.Get("http://127.0.0.1:8080/health/live")
+		port := "8080"
+		if addr := os.Getenv("HTTP_ADDR"); addr != "" {
+			_, p, err := net.SplitHostPort(addr)
+			if err != nil {
+				return errors.New("invalid HTTP_ADDR")
+			}
+			port = p
+		}
+		resp, e := c.Get("http://" + net.JoinHostPort("127.0.0.1", port) + "/health/live")
 		if e != nil {
 			return errors.New("liveness unavailable")
 		}
@@ -117,6 +127,15 @@ func run() error {
 	}
 	defer db.Close()
 	db.MaxPending = int64(c.MaxPending)
+	if c.DataEncryptionKey != "" {
+		key, decodeErr := hex.DecodeString(c.DataEncryptionKey)
+		if decodeErr != nil || len(key) != 32 {
+			return errors.New("invalid DATA_ENCRYPTION_KEY")
+		}
+		if e = db.SetEncryptionKey(key); e != nil {
+			return e
+		}
+	}
 	if e = db.CheckRuntime(startup); e != nil {
 		return e
 	}
@@ -126,6 +145,7 @@ func run() error {
 	metrics := &telemetry.Metrics{}
 	redisstate.ConfigureLogging(logger, metrics)
 	redis := redisstate.New(c.RedisAddr, c.RedisUser, c.RedisPassword, c.RedisPoolSize)
+	redis.Metrics = metrics
 	defer redis.Close()
 	if e = redis.Ping(startup); e != nil {
 		return e
@@ -135,7 +155,7 @@ func run() error {
 	if e = manager.Reconcile(startup); e != nil {
 		return e
 	}
-	command := &commands.Engine{Store: db, Redis: redis, Snapshots: registry, Telegram: api, BotID: c.BotID, Activate: manager.Refresh}
+	command := &commands.Engine{Store: db, Redis: redis, Snapshots: registry, Telegram: api, BotID: c.BotID, Activate: manager.Refresh, Logger: logger, Metrics: metrics}
 	runtime := &app.Runtime{Store: db, Snapshots: registry, Checker: &checker.Engine{Provider: registry, Counters: redis}, Policies: manager, Telegram: api, Engagement: &engagement.Service{Redis: redis}, Logger: logger, Metrics: metrics, BotID: c.BotID, Workers: c.Workers, Commands: func(ctx context.Context, u telegram.Update) (bool, []store.Action, []store.Job, error) {
 		v, e := command.Handle(ctx, u)
 		return v.Handled, v.Actions, v.Jobs, e
@@ -143,7 +163,25 @@ func run() error {
 	dependencies := func(parent context.Context) map[string]bool {
 		dctx, done := context.WithTimeout(parent, time.Second)
 		defer done()
-		return map[string]bool{"postgres": db.Ping(dctx) == nil, "redis": redis.Ping(dctx) == nil, "snapshots": manager.Ready()}
+		pgOK := db.Ping(dctx) == nil
+		pool := db.Pool.Stat()
+		metrics.Set("postgres_pool_acquired_connections", int64(pool.AcquiredConns()))
+		metrics.Set("postgres_pool_total_connections", int64(pool.TotalConns()))
+		metrics.Set("postgres_pool_acquire_wait_nanoseconds_total", int64(pool.AcquireDuration()))
+		rp := redis.R.PoolStats()
+		metrics.Set("redis_pool_total_connections", int64(rp.TotalConns))
+		metrics.Set("redis_pool_idle_connections", int64(rp.IdleConns))
+		if pgOK {
+			if q, err := db.QueueStats(dctx); err == nil {
+				metrics.Set("worker_queue_depth", q.InboxPending)
+				metrics.Set("telegram_action_queue_depth", q.ActionPending)
+				metrics.Set("telegram_actions_unknown", q.ActionUnknown)
+				metrics.Set("scheduler_queue_depth", q.JobsPending)
+				metrics.Set("policy_outbox_pending", q.PolicyOutboxPending)
+				metrics.Set("policy_outbox_oldest_seconds", q.OldestPolicyOutboxSeconds)
+			}
+		}
+		return map[string]bool{"postgres": pgOK, "redis": redis.Ping(dctx) == nil, "snapshots": manager.Ready()}
 	}
 	h := &app.HTTP{Inbox: db, BotID: c.BotID, Secret: c.WebhookSecret, Logger: logger, Metrics: metrics, Dependencies: dependencies, Ready: func(parent context.Context) bool {
 		v := dependencies(parent)

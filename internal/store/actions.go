@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"github.com/jackc/pgx/v5"
 	"groupmanager/internal/model"
-	"strings"
 	"time"
 )
 
@@ -25,14 +24,20 @@ type Action struct {
 	Token          string
 }
 type ActionOutcome struct {
-	Status       string
-	ErrorCode    string
-	TelegramCode int
-	MessageID    int64
-	RetryAt      time.Time
+	Status          string
+	ErrorCode       string
+	TelegramCode    int
+	MessageID       int64
+	InviteLink      string
+	StickerFileID   string
+	StickerUniqueID string
+	RetryAt         time.Time
 }
 
 func (t *Tx) EnqueueAction(ctx context.Context, a Action) error {
+	if a.BotID <= 0 || (t.botID > 0 && a.BotID != t.botID) || a.UserID < 0 || a.IdempotencyKey == "" || a.Method == "" {
+		return errors.New("invalid outbound action identity")
+	}
 	if a.ChatID > 0 {
 		a.ChatID = 0
 	}
@@ -43,12 +48,18 @@ func (t *Tx) EnqueueAction(ctx context.Context, a Action) error {
 	if payload == nil {
 		return errors.New("outbound action payload must be an object")
 	}
+	delete(payload, "_restriction_id")
+	delete(payload, "_restriction_version")
+	a.Payload, _ = json.Marshal(payload)
 	var targetChat, targetUser int64
 	if raw, ok := payload["chat_id"]; ok {
 		if err := json.Unmarshal(raw, &targetChat); err != nil || targetChat == 0 {
 			return errors.New("invalid action chat target")
 		}
-		if targetChat < 0 && a.ChatID != 0 && targetChat != a.ChatID {
+		// Setup replies to an unregistered group have no tenant FK. Their only
+		// authority is the origin of the inbox row locked by ProcessInbox.
+		originReply := a.ChatID == 0 && a.Method == "sendMessage" && t.inbox != nil && t.inbox.BotID == a.BotID && t.inbox.ChatID == targetChat
+		if targetChat < 0 && targetChat != a.ChatID && !originReply {
 			return errors.New("action target crosses group scope")
 		}
 	}
@@ -63,10 +74,34 @@ func (t *Tx) EnqueueAction(ctx context.Context, a Action) error {
 	if a.UserID == 0 {
 		a.UserID = targetUser
 	}
+	if err := t.validatePackAction(ctx, a, payload); err != nil {
+		return err
+	}
 	switch a.Method {
-	case "deleteMessage", "deleteMessages", "banChatMember", "unbanChatMember", "restrictChatMember", "promoteChatMember", "setChatPermissions", "pinChatMessage", "unpinChatMessage":
+	case "deleteMessage", "deleteMessages":
+		if targetChat == 0 || (targetChat < 0 && targetChat != a.ChatID) {
+			return errors.New("delete action requires matching chat target")
+		}
+	case "banChatMember", "unbanChatMember", "restrictChatMember", "promoteChatMember", "setChatPermissions", "pinChatMessage", "unpinChatMessage", "createChatInviteLink":
 		if a.ChatID >= 0 || targetChat != a.ChatID {
 			return errors.New("moderation action requires matching registered group target")
+		}
+	}
+	if a.Method == "createChatInviteLink" {
+		var actor, reply int64
+		_ = json.Unmarshal(payload["_actor_user_id"], &actor)
+		_ = json.Unmarshal(payload["_reply_chat_id"], &reply)
+		if t.encryption == nil {
+			return ErrEncryptionUnavailable
+		}
+		if reply != a.ChatID && (reply <= 0 || reply != actor) {
+			return errors.New("invite response chat does not match actor or group")
+		}
+		if _, err := t.authorizeLink(ctx, a.Scope, actor); err != nil {
+			return err
+		}
+		if a.SafeRetry {
+			return errors.New("invite creation is not safe to replay")
 		}
 	}
 
@@ -82,7 +117,7 @@ func (t *Tx) EnqueueAction(ctx context.Context, a Action) error {
 		}
 		var id string
 		var version int64
-		err := t.conn.QueryRow(ctx, "SELECT restriction_id::text,state_version FROM moderation.member_restrictions WHERE bot_id=$1 AND chat_id=$2 AND user_id=$3 AND restriction_type=$4 AND status='PENDING' ORDER BY starts_at DESC LIMIT 1", a.BotID, a.ChatID, a.UserID, kind).Scan(&id, &version)
+		err := t.conn.QueryRow(ctx, "SELECT restriction_id::text,state_version FROM moderation.member_restrictions WHERE bot_id=$1 AND chat_id=$2 AND user_id=$3 AND (restriction_type=$4 OR ($4='MUTE' AND restriction_type IN ('SILENCE','RESTRICT'))) AND status='PENDING' ORDER BY starts_at DESC LIMIT 1", a.BotID, a.ChatID, a.UserID, kind).Scan(&id, &version)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -97,16 +132,22 @@ func (t *Tx) EnqueueAction(ctx context.Context, a Action) error {
 		return errors.New("invalid outbound action")
 	}
 	var enforcement any
-	if a.ChatID < 0 {
+	if a.ChatID < 0 && targetChat <= 0 {
 		typ := map[string]string{"deleteMessage": "DELETE_MESSAGE", "deleteMessages": "DELETE_MESSAGES", "banChatMember": "BAN_USER", "unbanChatMember": "UNBAN_USER", "restrictChatMember": "RESTRICT_USER", "setChatPermissions": "SET_GROUP_PERMISSIONS", "pinChatMessage": "PIN_MESSAGE", "unpinChatMessage": "UNPIN_MESSAGE"}[a.Method]
 		if typ != "" {
 			var id string
-			err := t.conn.QueryRow(ctx, "INSERT INTO moderation.enforcement_actions(bot_id,chat_id,user_id,action_type,idempotency_key) VALUES($1,$2,$3,$4,$5) ON CONFLICT(idempotency_key) DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key RETURNING action_id::text", a.BotID, a.ChatID, nullableID(a.UserID), typ, a.IdempotencyKey).Scan(&id)
+			err := t.conn.QueryRow(ctx, "INSERT INTO moderation.enforcement_actions(bot_id,chat_id,user_id,action_type,idempotency_key) VALUES($1,$2,$3,$4,$5) ON CONFLICT(idempotency_key) DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key WHERE enforcement_actions.bot_id=EXCLUDED.bot_id AND enforcement_actions.chat_id=EXCLUDED.chat_id AND enforcement_actions.user_id IS NOT DISTINCT FROM EXCLUDED.user_id AND enforcement_actions.action_type=EXCLUDED.action_type RETURNING action_id::text", a.BotID, a.ChatID, nullableID(a.UserID), typ, a.IdempotencyKey).Scan(&id)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrConflict
+			}
 			if err != nil {
 				return err
 			}
 			enforcement = id
 		}
+	}
+	if err := t.protectActionText(&a); err != nil {
+		return err
 	}
 	tag, err := t.conn.Exec(ctx, `INSERT INTO telegram.action_jobs(bot_id,chat_id,user_id,enforcement_action_id,action_type,payload,idempotency_key,safe_retry) VALUES($1,$2,$3,$4::uuid,$5,$6,$7,$8) ON CONFLICT(idempotency_key) DO NOTHING`, a.BotID, nullableID(a.ChatID), nullableID(a.UserID), enforcement, a.Method, a.Payload, a.IdempotencyKey, a.SafeRetry)
 	if err != nil {
@@ -128,22 +169,34 @@ func (t *Tx) EnqueueAction(ctx context.Context, a Action) error {
 		if user != nil {
 			oldUser = *user
 		}
-		if bot != a.BotID || oldChat != a.ChatID || oldUser != a.UserID || method != a.Method || safe != a.SafeRetry || !bytes.Equal(actionIdentity(body), actionIdentity(a.Payload)) {
+		if bot != a.BotID || oldChat != a.ChatID || oldUser != a.UserID || method != a.Method || safe != a.SafeRetry {
+			return ErrConflict
+		}
+		old := Action{Scope: a.Scope, Payload: body}
+		if err := t.hydrateAction(&old); err != nil {
+			return err
+		}
+		if err := t.hydrateAction(&a); err != nil {
+			return err
+		}
+		if !bytes.Equal(actionIdentity(old.Payload), actionIdentity(a.Payload)) {
 			return ErrConflict
 		}
 	}
 	return nil
 }
 func actionIdentity(b []byte) []byte {
-	var p map[string]json.RawMessage
-	if json.Unmarshal(b, &p) != nil {
+	var p map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(b))
+	decoder.UseNumber()
+	if decoder.Decode(&p) != nil {
 		return nil
 	}
-	for k := range p {
-		if strings.HasPrefix(k, "_") {
-			delete(p, k)
-		}
-	}
+	// These fields describe the restriction version resolved during enqueue;
+	// every caller-supplied option remains part of the operation identity.
+	delete(p, "_restriction_id")
+	delete(p, "_restriction_version")
+	delete(p, "_encrypted_text")
 	out, _ := json.Marshal(p)
 	return out
 }
@@ -156,12 +209,26 @@ func (s *Store) ClaimActions(ctx context.Context, worker string, lease time.Dura
 	}
 	var out []Action
 	err := s.InTx(ctx, func(t *Tx) error {
+		// A replaced, revoked or expired desired restriction must never be
+		// reapplied by a delayed retry. In-flight requests keep their fencing.
+		if _, err := t.conn.Exec(ctx, `UPDATE telegram.action_jobs q SET status='CANCELLED',completed_at=now(),last_error_code='RESTRICTION_SUPERSEDED',lease_owner=NULL,lease_token=NULL,lease_until=NULL WHERE q.bot_id=$1 AND q.safe_retry AND (q.status IN ('PENDING','RETRYABLE_FAILURE') OR (q.status='PROCESSING' AND q.lease_until<=now())) AND q.payload ? '_restriction_id' AND NOT EXISTS(SELECT 1 FROM moderation.member_restrictions r WHERE r.restriction_id::text=q.payload->>'_restriction_id' AND r.bot_id=q.bot_id AND r.chat_id=q.chat_id AND r.user_id=q.user_id AND r.state_version::text=q.payload->>'_restriction_version' AND r.status IN ('PENDING','ACTIVE','UNKNOWN') AND (r.expires_at IS NULL OR r.expires_at>now()))`, s.BotID); err != nil {
+			return err
+		}
+		if _, err := t.conn.Exec(ctx, `UPDATE telegram.action_attempts a SET outcome='UNKNOWN',completed_at=now(),error_code='RESTRICTION_SUPERSEDED' FROM telegram.action_jobs j WHERE j.bot_id=$1 AND j.action_id=a.action_id AND j.status='CANCELLED' AND a.outcome='STARTED'`, s.BotID); err != nil {
+			return err
+		}
+		if _, err := t.conn.Exec(ctx, `UPDATE moderation.enforcement_actions e SET status='CANCELLED',completed_at=now() FROM telegram.action_jobs j WHERE j.bot_id=$1 AND j.enforcement_action_id=e.action_id AND j.status='CANCELLED' AND e.status<>'CANCELLED'`, s.BotID); err != nil {
+			return err
+		}
 		// A process may have died after sending an unsafe request. Its abandoned
 		// attempt is UNKNOWN and is never silently requeued.
 		if _, err := t.conn.Exec(ctx, `WITH lost AS (UPDATE telegram.action_jobs SET status='UNKNOWN',last_error_code='LEASE_EXPIRED',lease_owner=NULL,lease_token=NULL,lease_until=NULL WHERE bot_id=$1 AND status='PROCESSING' AND lease_until<=now() AND NOT safe_retry RETURNING action_id,attempts) UPDATE telegram.action_attempts a SET outcome='UNKNOWN',completed_at=now(),error_code='LEASE_EXPIRED' FROM lost WHERE a.action_id=lost.action_id AND a.attempt_no=lost.attempts AND a.outcome='STARTED'`, s.BotID); err != nil {
 			return err
 		}
 		if _, err := t.conn.Exec(ctx, "UPDATE moderation.enforcement_actions e SET status='UNKNOWN' FROM telegram.action_jobs j WHERE e.action_id=j.enforcement_action_id AND j.bot_id=$1 AND j.status='UNKNOWN' AND e.status<>'UNKNOWN'", s.BotID); err != nil {
+			return err
+		}
+		if _, err := t.conn.Exec(ctx, `UPDATE engagement.sticker_packs p SET status='UNKNOWN',updated_at=now() FROM telegram.action_jobs j WHERE j.bot_id=$1 AND j.payload->>'_pack_id'=p.pack_id::text AND p.bot_id=j.bot_id AND p.owner_user_id=j.user_id AND j.status='UNKNOWN' AND p.status<>'UNKNOWN'`, s.BotID); err != nil {
 			return err
 		}
 		// Safe reapplication must not erase the history of the preceding attempt.
@@ -185,6 +252,9 @@ func (s *Store) ClaimActions(ctx context.Context, worker string, lease time.Dura
 			if user != nil {
 				a.UserID = *user
 			}
+			if err = t.hydrateAction(&a); err != nil {
+				return err
+			}
 			out = append(out, a)
 		}
 		return rows.Err()
@@ -196,7 +266,7 @@ func (s *Store) ClaimActions(ctx context.Context, worker string, lease time.Dura
 func (s *Store) StartAttempt(ctx context.Context, a Action) (int, error) {
 	var n int
 	err := s.InTx(ctx, func(t *Tx) error {
-		err := t.conn.QueryRow(ctx, "UPDATE telegram.action_jobs SET attempts=attempts+1 WHERE action_id=$1::uuid AND lease_token=$2::uuid AND status='PROCESSING' AND lease_until>now() RETURNING attempts", a.ID, a.Token).Scan(&n)
+		err := t.conn.QueryRow(ctx, "UPDATE telegram.action_jobs j SET attempts=attempts+1 WHERE action_id=$1::uuid AND lease_token=$2::uuid AND bot_id=$3 AND status='PROCESSING' AND lease_until>now() AND NOT EXISTS(SELECT 1 FROM telegram.action_attempts a WHERE a.action_id=j.action_id AND a.outcome='STARTED') RETURNING attempts", a.ID, a.Token, s.BotID).Scan(&n)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrLeaseLost
 		}
@@ -218,13 +288,49 @@ func (s *Store) FinishAction(ctx context.Context, a Action, attempt int, result 
 		return errors.New("retry requires next attempt time")
 	}
 	return s.InTx(ctx, func(t *Tx) error {
-		var id string
-		err := t.conn.QueryRow(ctx, "SELECT action_id::text FROM telegram.action_jobs WHERE action_id=$1::uuid AND lease_token=$2::uuid AND attempts=$3 AND status='PROCESSING' FOR UPDATE", a.ID, a.Token, attempt).Scan(&id)
+		var chat, user *int64
+		err := t.conn.QueryRow(ctx, "SELECT bot_id,chat_id,user_id,action_type,payload FROM telegram.action_jobs WHERE action_id=$1::uuid AND lease_token=$2::uuid AND attempts=$3 AND bot_id=$4 AND status='PROCESSING' AND lease_until>now() FOR UPDATE", a.ID, a.Token, attempt, s.BotID).Scan(&a.BotID, &chat, &user, &a.Method, &a.Payload)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrLeaseLost
 		}
 		if err != nil {
 			return err
+		}
+		a.ChatID, a.UserID = 0, 0
+		if chat != nil {
+			a.ChatID = *chat
+		}
+		if user != nil {
+			a.UserID = *user
+		}
+		if err := t.finishPackOperation(ctx, a, result); err != nil {
+			return err
+		}
+		if result.Status == "SUCCEEDED" && a.Method == "createChatInviteLink" {
+			var m struct {
+				Actor int64 `json:"_actor_user_id"`
+				Reply int64 `json:"_reply_chat_id"`
+			}
+			if err := json.Unmarshal(a.Payload, &m); err != nil {
+				return err
+			}
+			if m.Actor <= 0 || (m.Reply != a.ChatID && m.Reply != m.Actor) || !validGroupLink(result.InviteLink) {
+				return errors.New("invalid confirmed invite link result")
+			}
+			var revision int64
+			if err := t.conn.QueryRow(ctx, "SELECT current_revision FROM runtime.group_policy_heads WHERE bot_id=$1 AND chat_id=$2 FOR UPDATE", a.BotID, a.ChatID).Scan(&revision); err != nil {
+				return err
+			}
+			if err := t.setGroupLink(ctx, a.Scope, m.Actor, result.InviteLink); err != nil {
+				return err
+			}
+			body, _ := json.Marshal(map[string]any{"chat_id": m.Reply, "text": result.InviteLink})
+			if err := t.EnqueueAction(ctx, Action{Scope: a.Scope, Method: "sendMessage", Payload: body, IdempotencyKey: "invite-result:" + a.ID}); err != nil {
+				return err
+			}
+			if err := t.Audit(ctx, a.Scope, m.Actor, "GROUP_LINK_CREATED", "SUCCESS", nil); err != nil {
+				return err
+			}
 		}
 		tag, err := t.conn.Exec(ctx, "UPDATE telegram.action_attempts SET completed_at=now(),outcome=$3,telegram_error_code=$4,error_code=$5 WHERE action_id=$1::uuid AND attempt_no=$2 AND outcome='STARTED'", a.ID, attempt, result.Status, nullableID(int64(result.TelegramCode)), sanitizedCode(result.ErrorCode))
 		if err != nil {

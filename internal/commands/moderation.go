@@ -23,7 +23,7 @@ func (e *Engine) moderationCommand(ctx context.Context, k commandContext) (Resul
 	}
 	p, err := e.read(ctx, k, permission)
 	if err != nil {
-		return e.deniedOrError(k, err)
+		return e.deniedOrError(ctx, k, err)
 	}
 	if name == "warnlist" {
 		rows, err := e.Store.ListWarnings(ctx, k.scope)
@@ -102,6 +102,9 @@ func (e *Engine) groupPermissions(ctx context.Context, k commandContext) (map[st
 	if err := e.Telegram.Get(ctx, "getChat", map[string]any{"chat_id": k.scope.ChatID}, &chat); err != nil {
 		return nil, fmt.Errorf("Telegram group permissions unavailable")
 	}
+	if chat.ID != k.scope.ChatID || chat.Type != "supergroup" {
+		return nil, fmt.Errorf("Telegram returned a different group permission context")
+	}
 	var permissions map[string]bool
 	if json.Unmarshal(chat.Permissions, &permissions) != nil || len(permissions) == 0 {
 		return nil, fmt.Errorf("Telegram group permission state unavailable")
@@ -119,29 +122,38 @@ func (e *Engine) clean(ctx context.Context, k commandContext) (Result, error) {
 	if list == "fake" || list == "bots" || list == "deletelist" {
 		return e.reply(k, "Member inventory cleanup is unavailable: Telegram does not provide complete member enumeration (SRS OQ-16)."), nil
 	}
-	if list == "restrictlist" || list == "blocklist" {
-		return e.reply(k, "These list meanings are not sufficiently specified; use the explicit BanList/SilentList operations."), nil
+	if list == "blocklist" {
+		return e.reply(k, "BlockList cleanup is unavailable: the source does not distinguish deleted historical removal records from revoking active bans."), nil
 	}
 	if list == "warnlist" {
 		if _, err := e.read(ctx, k, "MANAGE_WARNINGS"); err != nil {
-			return e.deniedOrError(k, err)
+			return e.deniedOrError(ctx, k, err)
 		}
 		if _, err := e.Store.CommandModeration(ctx, k.scope, k.actor, 0, strconv.FormatInt(k.u.ID, 10), "CLEAR_WARNINGS", 0); err != nil {
 			return Result{}, err
 		}
 		return e.reply(k, "Warning records cleared."), nil
 	}
-	if list == "banlist" || list == "silentlist" {
+	if list == "banlist" || list == "silentlist" || list == "restrictlist" {
 		permission := "MANAGE_BANS"
 		kind := "BAN"
-		if list == "silentlist" {
+		if list == "silentlist" || list == "restrictlist" {
 			permission = "MANAGE_MUTES"
 			kind = "SILENCE"
 		}
 		if _, err := e.read(ctx, k, permission); err != nil {
-			return e.deniedOrError(k, err)
+			return e.deniedOrError(ctx, k, err)
 		}
 		rows, err := e.Store.ListRestrictions(ctx, k.scope, kind)
+		if list == "restrictlist" && err == nil {
+			for _, typ := range []string{"MUTE", "RESTRICT"} {
+				more, lookupErr := e.Store.ListRestrictions(ctx, k.scope, typ)
+				if lookupErr != nil {
+					return Result{}, lookupErr
+				}
+				rows = append(rows, more...)
+			}
+		}
 		if err != nil {
 			return Result{}, err
 		}
@@ -155,7 +167,12 @@ func (e *Engine) clean(ctx context.Context, k commandContext) (Result, error) {
 				return e.reply(k, err.Error()), nil
 			}
 		}
+		seen := map[int64]bool{}
 		for _, v := range rows {
+			if seen[v.UserID] {
+				continue
+			}
+			seen[v.UserID] = true
 			event := fmt.Sprintf("clean:%d:%d", k.u.ID, v.UserID)
 			if kind == "BAN" {
 				_, err = e.Store.CommandModeration(ctx, k.scope, k.actor, v.UserID, event, "UNBAN", 0)
@@ -188,7 +205,7 @@ func (e *Engine) clean(ctx context.Context, k commandContext) (Result, error) {
 		case "modlist", "viplist", "exemptlist":
 			role := map[string]string{"modlist": "MODERATOR", "viplist": "VIP", "exemptlist": "EXEMPT"}[list]
 			for uid, m := range p.Members {
-				if m.Role == role {
+				if m.Role == role || role == "EXEMPT" && hasExemptions(m) {
 					m.Role = "REGULAR"
 					m.ExpiresAt = nil
 					if role == "MODERATOR" {
@@ -208,7 +225,7 @@ func (e *Engine) clean(ctx context.Context, k commandContext) (Result, error) {
 }
 func (e *Engine) stats(ctx context.Context, k commandContext) (Result, error) {
 	if _, err := e.read(ctx, k, "VIEW_STATS"); err != nil {
-		return e.deniedOrError(k, err)
+		return e.deniedOrError(ctx, k, err)
 	}
 	if k.c.Name == "rankstats" {
 		return e.reply(k, "Ranking formula is not defined by the supplied source (SRS OQ-10); raw group and user counts are available."), nil
@@ -240,29 +257,55 @@ func (e *Engine) stats(ctx context.Context, k commandContext) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	if k.c.Name == "addstats" {
+		return e.reply(k, fmt.Sprintf("Observed member additions today (UTC): %d. Counts reflect accepted service updates; historical attribution is unavailable.", v.MembersAdded)), nil
+	}
+	if user > 0 {
+		return e.reply(k, fmt.Sprintf("Observed UTC activity for user %d (%s to %s)\nMessages: %d\nViolating messages: %d\nWarnings: %d\nObserved additions: %d\nCounts cover only updates accepted by this bot.", user, from.Format("2006-01-02"), now.Format("2006-01-02"), v.Messages, v.Violations, v.Warnings, v.MembersAdded)), nil
+	}
 	return e.reply(k, fmt.Sprintf("Observed UTC activity (%s to %s)\nMessages: %d\nViolating messages: %d\nWarnings: %d\nJoins: %d\nObserved additions: %d\nCounts cover only updates accepted by this bot; historical membership is unavailable.", from.Format("2006-01-02"), now.Format("2006-01-02"), v.Messages, v.Violations, v.Warnings, v.Joins, v.MembersAdded)), nil
 }
 func (e *Engine) telegramUtility(ctx context.Context, k commandContext) (Result, error) {
 	permission := "MANAGE_GROUP"
+	if k.c.Name == "createlink" {
+		permission = "MANAGE_ENGAGEMENT"
+	}
 	if k.c.Name == "del" {
 		permission = "MANAGE_CLEANUP"
 	}
 	p, err := e.read(ctx, k, permission)
 	if err != nil {
-		return e.deniedOrError(k, err)
+		return e.deniedOrError(ctx, k, err)
 	}
 	switch k.c.Name {
+	case "setphoto":
+		if !p.Capabilities["CHANGE_INFO"] {
+			return e.reply(k, "Bot lacks change-info capability."), nil
+		}
+		if k.m.Reply == nil || len(k.m.Reply.Photo) == 0 {
+			return e.reply(k, "Reply to the desired image and send SetPhoto."), nil
+		}
+		file := k.m.Reply.Photo[len(k.m.Reply.Photo)-1].ID
+		if file == "" {
+			return e.reply(k, "Telegram image file identifier is missing."), nil
+		}
+		res := e.reply(k, "Group photo update durably queued. Telegram confirmation is pending.")
+		res.Actions = append(res.Actions, e.action(k, "setChatPhoto", map[string]any{"chat_id": k.scope.ChatID, "photo_file_id": file}, true, "group-photo"))
+		return res, nil
 	case "createlink":
+		if !e.Store.EncryptionEnabled() {
+			return e.reply(k, "Invite creation is unavailable: the operator encryption key is not configured."), nil
+		}
 		if !p.Capabilities["INVITE_USERS"] {
 			return e.reply(k, "Bot lacks invite-users capability."), nil
 		}
-		return Result{Handled: true, Actions: []store.Action{e.action(k, "createChatInviteLink", map[string]any{"chat_id": k.scope.ChatID}, false, "create-link")}}, nil
+		return Result{Handled: true, Actions: []store.Action{e.action(k, "createChatInviteLink", map[string]any{"chat_id": k.scope.ChatID, "_reply_chat_id": k.m.Chat.ID, "_actor_user_id": k.actor}, false, "create-link")}}, nil
 	case "pin", "unpin":
 		if !p.Capabilities["PIN_MESSAGES"] {
 			return e.reply(k, "Bot lacks pin-messages capability."), nil
 		}
-		if k.m.Reply == nil {
-			return e.reply(k, "Reply to the message to pin or unpin."), nil
+		if k.m.Reply == nil || k.m.Reply.Chat.ID != k.scope.ChatID {
+			return e.reply(k, "Reply inside the selected group to the message to pin or unpin."), nil
 		}
 		method := "pinChatMessage"
 		if k.c.Name == "unpin" {
@@ -275,7 +318,7 @@ func (e *Engine) telegramUtility(ctx context.Context, k commandContext) (Result,
 				return e.reply(k, err.Error()), nil
 			}
 			payload, _ := json.Marshal(map[string]any{"chat_id": k.scope.ChatID, "message_id": k.m.Reply.ID})
-			res.Jobs = append(res.Jobs, store.Job{Scope: k.scope, Type: "UNPIN", Payload: payload, RunAt: time.Now().UTC().Add(time.Duration(n) * time.Minute), IdempotencyKey: fmt.Sprintf("unpin:%d:%d", e.BotID, k.u.ID)})
+			res.Jobs = append(res.Jobs, store.Job{Scope: k.scope, Type: "UNPIN_MESSAGE", Payload: payload, RunAt: time.Now().UTC().Add(time.Duration(n) * time.Minute), IdempotencyKey: fmt.Sprintf("unpin:%d:%d", e.BotID, k.u.ID)})
 		}
 		return res, nil
 	case "del":

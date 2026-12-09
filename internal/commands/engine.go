@@ -10,12 +10,16 @@ import (
 	"groupmanager/internal/redisstate"
 	"groupmanager/internal/store"
 	"groupmanager/internal/telegram"
+	"groupmanager/internal/telemetry"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
 )
 
 type Engine struct {
+	Logger    *slog.Logger
+	Metrics   *telemetry.Metrics
 	Store     *store.Store
 	Redis     *redisstate.Client
 	Snapshots *checker.Registry
@@ -25,6 +29,7 @@ type Engine struct {
 }
 type Result struct {
 	Handled bool
+	Saved   bool // A policy mutation committed; activation may still be pending.
 	Actions []store.Action
 	Jobs    []store.Job
 }
@@ -41,10 +46,43 @@ type commandContext struct {
 
 func (e *Engine) action(k commandContext, method string, payload any, safe bool, tag string) store.Action {
 	b, _ := json.Marshal(payload)
+	if k.scope.ChatID >= 0 {
+		k.scope.ChatID = 0
+	}
 	return store.Action{Scope: k.scope, Method: method, Payload: b, SafeRetry: safe, IdempotencyKey: fmt.Sprintf("command:%d:%d:%s", e.BotID, k.u.ID, tag)}
 }
 func (e *Engine) reply(k commandContext, text string) Result {
-	return Result{Handled: true, Actions: []store.Action{e.action(k, "sendMessage", map[string]any{"chat_id": k.m.Chat.ID, "text": text}, false, "reply")}}
+	result := Result{Handled: true}
+	chunks := telegramTextChunks(text, 3500)
+	for index, chunk := range chunks {
+		tag := "reply"
+		if index > 0 {
+			tag = fmt.Sprintf("reply-%d", index)
+		}
+		result.Actions = append(result.Actions, e.action(k, "sendMessage", map[string]any{"chat_id": k.m.Chat.ID, "text": chunk}, false, tag))
+	}
+	return result
+}
+func telegramTextChunks(text string, limit int) []string {
+	if text == "" {
+		return []string{"No text is available."}
+	}
+	chunks := []string{}
+	start, units := 0, 0
+	for index, r := range text {
+		width := 1
+		if r > 0xFFFF {
+			width = 2
+		}
+		if units+width > limit {
+			chunks = append(chunks, text[start:index])
+			start = index
+			units = 0
+		}
+		units += width
+	}
+	chunks = append(chunks, text[start:])
+	return chunks
 }
 func (e *Engine) replyMarkup(k commandContext, text string, markup any) Result {
 	return Result{Handled: true, Actions: []store.Action{e.action(k, "sendMessage", map[string]any{"chat_id": k.m.Chat.ID, "text": text, "reply_markup": markup}, false, "reply")}}
@@ -66,16 +104,50 @@ func (e *Engine) Handle(ctx context.Context, u telegram.Update) (Result, error) 
 	}
 	k := commandContext{scope: model.Scope{BotID: e.BotID, ChatID: m.Chat.ID}, actor: actor, u: u, m: m}
 	if u.Callback != nil {
-		return e.callback(ctx, k)
+		result, err := e.callback(ctx, k)
+		if err == nil {
+			ack := k
+			ack.scope.ChatID = 0
+			result.Actions = append(result.Actions, e.action(ack, "answerCallbackQuery", map[string]any{"callback_query_id": u.Callback.ID}, true, "callback-ack"))
+		}
+		return result, err
 	}
 	c, known := Parse(m.Text)
 	k.c = c
+	if c.Name == "delasl" {
+		if len(c.Args) != 0 || (m.Reply != nil && m.Reply.From != nil && m.Reply.From.ID != actor) {
+			return e.reply(k, "DelASL deletes your own ASL only; omit arguments and replies to other users."), nil
+		}
+		if err := e.Store.UpsertUser(ctx, model.User{ID: actor}); err != nil {
+			return Result{}, err
+		}
+		count, err := e.Store.DeleteOwnASL(ctx, e.BotID, actor)
+		if err != nil {
+			return Result{}, err
+		}
+		if m.Chat.ID < 0 {
+			k.scope.ChatID = 0
+		}
+		return e.reply(k, fmt.Sprintf("Deleted %d of your saved ASL attributes across this bot's groups and global profile.", count)), nil
+	}
 	if m.Chat.Type == "private" {
 		if c.Name == "/start" {
 			return e.menu(ctx, k)
 		}
 		if group, err := strconv.ParseInt(strings.TrimSpace(m.Text), 10, 64); err == nil && group < 0 {
 			return e.register(ctx, k, group)
+		}
+	}
+	if e.Redis != nil {
+		if session, err := e.Redis.GetSession(ctx, e.BotID, actor, m.Chat.ID); err == nil && inputSession(session.Kind) {
+			if strings.EqualFold(strings.TrimSpace(m.Text), "finish") {
+				if err := e.Redis.EndSession(ctx, session); err != nil {
+					return Result{}, err
+				}
+				k.scope = session.Scope
+				return e.reply(k, "Session finished."), nil
+			}
+			return e.sessionInput(ctx, k, session)
 		}
 	}
 	if !known {
@@ -94,6 +166,7 @@ func (e *Engine) Handle(ctx context.Context, u telegram.Update) (Result, error) 
 		return e.reply(k, strconv.FormatInt(m.Chat.ID, 10)), nil
 	}
 	if c.Name == "/start" {
+		k.scope.ChatID = 0
 		return e.reply(k, "Open the bot privately to register and manage groups."), nil
 	}
 	if m.Chat.ID >= 0 {
@@ -112,7 +185,15 @@ func authorized(p model.Policy, actor int64, permission string) bool {
 		return false
 	}
 	s, err := checker.Compile(p)
-	return err == nil && s.Authorize(p.Scope, actor, permission, time.Now().UTC())
+	if err != nil {
+		return false
+	}
+	now := time.Now().UTC()
+	// SRS 5.4 explicitly grants VIP the documented entertainment utilities.
+	if permission == "USE_ENTERTAINMENT" && s.Role(p.Scope, actor, now) == "VIP" {
+		return true
+	}
+	return s.Authorize(p.Scope, actor, permission, now)
 }
 func (e *Engine) read(ctx context.Context, k commandContext, permission string) (model.Policy, error) {
 	p, err := e.Store.LoadPolicy(ctx, k.scope)
@@ -151,17 +232,21 @@ func (e *Engine) change(ctx context.Context, k commandContext, permission string
 		return e.reply(k, strings.TrimPrefix(err.Error(), "invalid command input: ")), nil
 	}
 	if errors.Is(err, errDenied) {
-		return e.reply(k, "Permission denied."), nil
+		return e.deniedOrError(ctx, k, err)
 	}
 	if err != nil {
 		return Result{}, err
 	}
 	if e.Activate != nil {
 		if err = e.Activate(ctx, k.scope); err != nil {
-			return e.reply(k, "Saved durably; runtime activation is pending."), nil
+			r := e.reply(k, "Saved durably; runtime activation is pending.")
+			r.Saved = true
+			return r, nil
 		}
 	}
-	return e.reply(k, "Configuration saved and active."), nil
+	r := e.reply(k, "Configuration saved and active.")
+	r.Saved = true
+	return r, nil
 }
 func (e *Engine) target(ctx context.Context, k commandContext) (model.User, []string, error) {
 	args := k.c.Args
@@ -180,6 +265,12 @@ func (e *Engine) target(ctx context.Context, k commandContext) (model.User, []st
 			if err == nil && n > 0 {
 				target.ID = n
 				args = args[1:]
+			} else if strings.HasPrefix(args[0], "@") {
+				resolved, err := e.Store.ResolveUser(ctx, k.scope, args[0])
+				if err == nil {
+					target = resolved
+					args = args[1:]
+				}
 			}
 		}
 	}
@@ -190,12 +281,15 @@ func (e *Engine) target(ctx context.Context, k commandContext) (model.User, []st
 	if err := e.Telegram.Get(ctx, "getChatMember", map[string]any{"chat_id": k.scope.ChatID, "user_id": target.ID}, &member); err != nil {
 		return target, args, errors.New("Telegram could not verify target identity.")
 	}
-	if member.User.ID != target.ID {
+	if member.User.ID != target.ID || (target.Username != "" && !strings.EqualFold(member.User.Username, target.Username)) {
 		return target, args, errors.New("Telegram returned an inconsistent target identity.")
 	}
 	return member.User, args, nil
 }
 func (e *Engine) dispatch(ctx context.Context, k commandContext) (Result, error) {
+	if _, err := e.Store.LoadPolicy(ctx, k.scope); err != nil {
+		return e.deniedOrError(ctx, k, err)
+	}
 	c := k.c
 	switch c.Name {
 	case "lock", "unlock", "limit", "limitcount", "limittime", "strict", "strictmode", "strictmute", "setmaxchar", "setminchar", "flood", "floodmode", "floodcount":
@@ -207,7 +301,7 @@ func (e *Engine) dispatch(ctx context.Context, k commandContext) (Result, error)
 	case "settings":
 		p, err := e.read(ctx, k, "MANAGE_GROUP")
 		if err != nil {
-			return e.deniedOrError(k, err)
+			return e.deniedOrError(ctx, k, err)
 		}
 		b, _ := json.MarshalIndent(p, "", "  ")
 		if len(b) > 3500 {
@@ -222,22 +316,11 @@ func (e *Engine) dispatch(ctx context.Context, k commandContext) (Result, error)
 		return e.clean(ctx, k)
 	case "stats", "totalstats", "weeklystats", "userstats", "rankstats", "addstats":
 		return e.stats(ctx, k)
-	case "id", "info":
-		target := k.m.From
-		if k.m.Reply != nil && k.m.Reply.From != nil {
-			target = k.m.Reply.From
-		}
-		return e.reply(k, fmt.Sprintf("Telegram user ID: %d\nName: %s %s\nUsername: @%s", target.ID, target.FirstName, target.LastName, target.Username)), nil
-	case "time":
-		return e.reply(k, time.Now().UTC().Format(time.RFC3339)), nil
-	case "date":
-		return e.reply(k, time.Now().UTC().Format("January 2006\nMonday 02")), nil
-	case "echo":
-		if k.m.Reply == nil {
-			return e.reply(k, "Reply to a message to repeat its text."), nil
-		}
-		return e.reply(k, k.m.Reply.Text), nil
-	case "createlink", "pin", "unpin", "del":
+	case "addsticker", "delsticker", "createpack", "delpack", "packlist":
+		return e.stickerCommand(ctx, k)
+	case "font", "date", "time", "echo", "getpro", "tophoto", "id", "info", "nickname", "setnickname", "delnickname", "nicknamelist":
+		return e.utilityCommand(ctx, k)
+	case "createlink", "pin", "unpin", "del", "setphoto":
 		return e.telegramUtility(ctx, k)
 	case "setowner", "remowner":
 		return e.reply(k, "Unavailable: Owner is the verified original Telegram creator. Transfer semantics are unresolved (SRS OQ-19)."), nil
@@ -255,9 +338,24 @@ func (e *Engine) dispatch(ctx context.Context, k commandContext) (Result, error)
 		return e.unsupported(k), nil
 	}
 }
-func (e *Engine) deniedOrError(k commandContext, err error) (Result, error) {
+func (e *Engine) deniedOrError(ctx context.Context, k commandContext, err error) (Result, error) {
 	if errors.Is(err, errDenied) {
+		if e.Metrics != nil {
+			e.Metrics.Inc("command_authorization_denials_total")
+		}
+		if e.Logger != nil {
+			telemetry.Event(ctx, e.Logger, slog.LevelWarn, "command.authorization.denied", "permission_denied", slog.Int64("bot_id", k.scope.BotID), slog.Int64("chat_id", k.scope.ChatID), slog.Int64("update_id", k.u.ID))
+		}
+		if e.Store != nil && k.scope.ChatID < 0 {
+			if auditErr := e.Store.AuditDenied(ctx, k.scope, k.actor, "COMMAND_AUTHORIZATION"); auditErr != nil {
+				return Result{}, auditErr
+			}
+		}
 		return e.reply(k, "Permission denied."), nil
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		k.scope.ChatID = 0
+		return e.reply(k, "This group is not registered. Register it privately with the verified creator account."), nil
 	}
 	return Result{}, err
 }
@@ -268,9 +366,11 @@ func (e *Engine) unsupported(k commandContext) Result {
 		reason = "Telegram does not expose historical join time for members not observed by the bot."
 	case "tag":
 		reason = "Telegram Bot API does not enumerate the full group member inventory (SRS OQ-16)."
-	case "setphoto":
-		reason = "The exact photo selection workflow is not specified; changing group media is disabled until validated."
-	case "nickname", "setnickname", "delnickname", "nicknamelist", "asl", "myasl", "setasl", "delasl", "setglobalasl":
+	case "addsticker", "delsticker", "createpack", "delpack", "packlist":
+		reason = "Sticker pack ownership, collection persistence and sticker-set Bot API operations have not yet been implemented; documented pack workflows are deferred."
+	case "tosticker", "togif":
+		reason = "Media conversion requires a bounded image/video conversion pipeline; no converter is configured or implemented."
+	case "asl", "myasl", "setasl", "setglobalasl":
 		reason = "Profile field collection and visibility rules are not sufficiently specified for this command."
 	}
 	return e.reply(k, "Unavailable: "+reason)
