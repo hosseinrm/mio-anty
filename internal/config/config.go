@@ -20,6 +20,7 @@ type Config struct {
 	BotToken, WebhookSecret, TelegramBaseURL       string
 	DataEncryptionKey                              string
 	BotID                                          int64
+	SuperAdminIDs                                  []int64
 	Workers, DBPoolSize, RedisPoolSize, MaxPending int
 	ShutdownTimeout, ReconcileInterval             time.Duration
 	LogLevel                                       string
@@ -33,6 +34,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("redis_user", c.RedisUser),
 		slog.String("telegram_base_url", c.TelegramBaseURL),
 		slog.Int64("bot_id", c.BotID),
+		slog.Int("superadmin_count", len(c.SuperAdminIDs)),
 		slog.Int("workers", c.Workers),
 		slog.Int("db_pool_size", c.DBPoolSize),
 		slog.Int("redis_pool_size", c.RedisPoolSize),
@@ -68,8 +70,64 @@ func Value(name string) (string, error) {
 	}
 	return v, nil
 }
+
+func parseSuperAdminIDs(raw string) ([]int64, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, ",")
+	seen := make(map[int64]struct{}, len(parts))
+	out := make([]int64, 0, len(parts))
+	for _, part := range parts {
+		token := strings.TrimSpace(part)
+		if token == "" {
+			return nil, errors.New("invalid SUPERADMIN_IDS")
+		}
+		id, err := strconv.ParseInt(token, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, errors.New("invalid SUPERADMIN_IDS")
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out, nil
+}
+
 func Load(mode string) (Config, error) {
 	c := Config{HTTPAddr: ":8080", RedisAddr: "redis:6379", TelegramBaseURL: "https://api.telegram.org", Workers: 4, DBPoolSize: 20, RedisPoolSize: 10, MaxPending: 100000, ShutdownTimeout: 30 * time.Second, ReconcileInterval: 5 * time.Second, LogLevel: "INFO"}
+	if mode == "global-filter" {
+		for k, p := range map[string]*string{"REDIS_ADDR": &c.RedisAddr, "REDIS_USER": &c.RedisUser, "REDIS_PASSWORD": &c.RedisPassword, "LOG_LEVEL": &c.LogLevel} {
+			v, e := Value(k)
+			if e != nil {
+				return c, e
+			}
+			if v != "" {
+				*p = v
+			}
+		}
+		if v := os.Getenv("REDIS_POOL_SIZE"); v != "" {
+			n, e := strconv.Atoi(v)
+			if e != nil || n < 1 || n > 1000 {
+				return c, errors.New("invalid REDIS_POOL_SIZE")
+			}
+			c.RedisPoolSize = n
+		}
+		c.LogLevel = strings.ToUpper(strings.TrimSpace(c.LogLevel))
+		if c.LogLevel != "INFO" && c.LogLevel != "WARN" && c.LogLevel != "ERROR" && c.LogLevel != "DEBUG" {
+			return c, errors.New("invalid LOG_LEVEL")
+		}
+		if _, _, e := net.SplitHostPort(c.RedisAddr); e != nil {
+			return c, errors.New("invalid REDIS_ADDR")
+		}
+		if c.RedisUser == "" || c.RedisPassword == "" {
+			return c, errors.New("REDIS_USER and REDIS_PASSWORD required")
+		}
+		return c, nil
+	}
 	for k, p := range map[string]*string{"HTTP_ADDR": &c.HTTPAddr, "DATABASE_URL": &c.DatabaseURL, "MIGRATION_DATABASE_URL": &c.MigrationDatabaseURL, "REDIS_ADDR": &c.RedisAddr, "REDIS_USER": &c.RedisUser, "REDIS_PASSWORD": &c.RedisPassword, "BOT_TOKEN": &c.BotToken, "WEBHOOK_SECRET": &c.WebhookSecret, "TELEGRAM_BASE_URL": &c.TelegramBaseURL, "LOG_LEVEL": &c.LogLevel, "DATA_ENCRYPTION_KEY": &c.DataEncryptionKey} {
 		v, e := Value(k)
 		if e != nil {
@@ -79,6 +137,15 @@ func Load(mode string) (Config, error) {
 			*p = v
 		}
 	}
+	rawSuperAdmins, e := Value("SUPERADMIN_IDS")
+	if e != nil {
+		return c, e
+	}
+	superAdmins, e := parseSuperAdminIDs(rawSuperAdmins)
+	if e != nil {
+		return c, e
+	}
+	c.SuperAdminIDs = superAdmins
 	for k, p := range map[string]*int{"WORKERS": &c.Workers, "DB_POOL_SIZE": &c.DBPoolSize, "REDIS_POOL_SIZE": &c.RedisPoolSize, "MAX_PENDING_UPDATES": &c.MaxPending} {
 		if v := os.Getenv(k); v != "" {
 			n, e := strconv.Atoi(v)

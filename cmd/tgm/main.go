@@ -67,16 +67,27 @@ func run() error {
 		}
 		return nil
 	}
-	if mode != "serve" && mode != "migrate" && mode != "telegram-check" && mode != "webhook-set" {
+	if mode != "serve" && mode != "migrate" && mode != "telegram-check" && mode != "webhook-set" && mode != "global-filter" {
 		return errors.New("unknown command")
 	}
 	c, e := config.Load(mode)
 	if e != nil {
 		return e
 	}
-	logger := telemetry.Logger(os.Stdout, c.LogLevel)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if mode == "global-filter" {
+		redisstate.ConfigureLogging(telemetry.Logger(os.Stderr, c.LogLevel), nil)
+		redis := redisstate.New(c.RedisAddr, c.RedisUser, c.RedisPassword, c.RedisPoolSize)
+		defer redis.Close()
+		cliCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		if e = redis.Ping(cliCtx); e != nil {
+			return e
+		}
+		return runGlobalFilterCLI(cliCtx, os.Args[2:], os.Stdin, os.Stdout, redis)
+	}
+	logger := telemetry.Logger(os.Stdout, c.LogLevel)
 	if mode == "migrate" {
 		mctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
@@ -150,13 +161,32 @@ func run() error {
 	if e = redis.Ping(startup); e != nil {
 		return e
 	}
+	workers, wcancel := context.WithCancel(context.Background())
+	defer wcancel()
+	globalFilter := checker.NewGlobalFilterManager()
+	globalFilter.SetLogger(logger)
+	globalFilter.SetOnReload(func(count int64) {
+		metrics.Set("tgm_global_filter_words_total", count)
+		metrics.IncGlobalFilterReload(true)
+	})
+	globalFilter.SetOnReloadError(func(error) {
+		metrics.IncGlobalFilterReload(false)
+	})
+	if e = globalFilter.StartSync(workers, redis, checker.DefaultSeedWords(), c.ReconcileInterval); e != nil {
+		return e
+	}
+	metrics.Set("tgm_global_filter_words_total", globalFilter.WordCount())
 	registry := checker.NewRegistry()
 	manager := &policy.Manager{Store: db, Redis: redis, Registry: registry, BotID: c.BotID, Logger: logger, Metrics: metrics}
 	if e = manager.Reconcile(startup); e != nil {
 		return e
 	}
-	command := &commands.Engine{Store: db, Redis: redis, Snapshots: registry, Telegram: api, BotID: c.BotID, Activate: manager.Refresh, Logger: logger, Metrics: metrics}
-	runtime := &app.Runtime{Store: db, Snapshots: registry, Checker: &checker.Engine{Provider: registry, Counters: redis}, Policies: manager, Telegram: api, Engagement: &engagement.Service{Redis: redis, Links: db}, Logger: logger, Metrics: metrics, BotID: c.BotID, Workers: c.Workers, Commands: func(ctx context.Context, u telegram.Update) (bool, []store.Action, []store.Job, error) {
+	superAdmins := make(map[int64]bool, len(c.SuperAdminIDs))
+	for _, uid := range c.SuperAdminIDs {
+		superAdmins[uid] = true
+	}
+	command := &commands.Engine{Store: db, Redis: redis, GlobalFilter: globalFilter, Snapshots: registry, Telegram: api, BotID: c.BotID, SuperAdmins: superAdmins, Activate: manager.Refresh, Logger: logger, Metrics: metrics}
+	runtime := &app.Runtime{Store: db, Snapshots: registry, Checker: &checker.Engine{Provider: registry, Counters: redis, GlobalFilter: globalFilter}, Policies: manager, Telegram: api, Engagement: &engagement.Service{Redis: redis, Links: db}, Logger: logger, Metrics: metrics, BotID: c.BotID, Workers: c.Workers, Commands: func(ctx context.Context, u telegram.Update) (bool, []store.Action, []store.Job, error) {
 		v, e := command.Handle(ctx, u)
 		return v.Handled, v.Actions, v.Jobs, e
 	}}
@@ -181,15 +211,15 @@ func run() error {
 				metrics.Set("policy_outbox_oldest_seconds", q.OldestPolicyOutboxSeconds)
 			}
 		}
-		return map[string]bool{"postgres": pgOK, "redis": redis.Ping(dctx) == nil, "snapshots": manager.Ready()}
+		globalFilterReady := globalFilter.Ready()
+		metrics.Set("tgm_global_filter_words_total", globalFilter.WordCount())
+		return map[string]bool{"postgres": pgOK, "redis": redis.Ping(dctx) == nil, "snapshots": manager.Ready(), "global_filter_ready": globalFilterReady}
 	}
 	h := &app.HTTP{Inbox: db, BotID: c.BotID, Secret: c.WebhookSecret, Logger: logger, Metrics: metrics, Dependencies: dependencies, Ready: func(parent context.Context) bool {
 		v := dependencies(parent)
-		return v["postgres"] && v["redis"] && v["snapshots"]
+		return v["postgres"] && v["redis"] && v["snapshots"] && v["global_filter_ready"]
 	}}
 	server := &http.Server{Addr: c.HTTPAddr, Handler: h.Handler(), ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelError)}
-	workers, wcancel := context.WithCancel(context.Background())
-	defer wcancel()
 	workerDone := make(chan struct{})
 	go func() { runtime.Run(workers); close(workerDone) }()
 	policyDone := make(chan struct{})

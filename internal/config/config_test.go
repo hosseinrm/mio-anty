@@ -121,3 +121,45 @@ func TestConfigRedaction(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigGlobalFilterMode(t *testing.T) {
+	pwFile := filepath.Join(t.TempDir(), "redis_password")
+	if err := os.WriteFile(pwFile, []byte("redis-file-secret\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REDIS_ADDR", "redis:6379")
+	t.Setenv("REDIS_USER", "tgm")
+	t.Setenv("REDIS_PASSWORD_FILE", pwFile)
+
+	c, err := Load("global-filter")
+	if err != nil {
+		t.Fatalf("global-filter Load failed: %v", err)
+	}
+	if c.RedisAddr != "redis:6379" || c.RedisUser != "tgm" || c.RedisPassword != "redis-file-secret" {
+		t.Fatalf("unexpected redis config: addr=%q user=%q pw_set=%v", c.RedisAddr, c.RedisUser, c.RedisPassword != "")
+	}
+
+	t.Setenv("REDIS_ADDR", "bad-addr")
+	if _, err := Load("global-filter"); err == nil {
+		t.Fatal("invalid REDIS_ADDR accepted in global-filter mode")
+	}
+}
+
+func TestConfigSuperAdminIDs(t *testing.T) {
+	setValidServeEnv(t)
+	t.Setenv("SUPERADMIN_IDS", "1001, 2002, 1001")
+	c, err := Load("serve")
+	if err != nil {
+		t.Fatalf("serve Load with SUPERADMIN_IDS failed: %v", err)
+	}
+	if len(c.SuperAdminIDs) != 2 || c.SuperAdminIDs[0] != 1001 || c.SuperAdminIDs[1] != 2002 {
+		t.Fatalf("unexpected SuperAdminIDs: %+v", c.SuperAdminIDs)
+	}
+
+	for _, bad := range []string{"0", "-5", "abc", "1001,,2002"} {
+		t.Setenv("SUPERADMIN_IDS", bad)
+		if _, err := Load("serve"); err == nil {
+			t.Fatalf("invalid SUPERADMIN_IDS %q accepted", bad)
+		}
+	}
+}

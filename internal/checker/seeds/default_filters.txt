@@ -1,0 +1,17 @@
+# Default global filter list for mio-anty.
+# Format: one word or phrase per line (UTF-8).
+# Empty/whitespace-only lines and lines starting with '#' are ignored.
+# Every entry is normalized via internal/model/text.go (NormalizeText) on ingestion.
+
+freecrypto
+airdrop-scam
+double-your-btc
+click-here-prize
+free-nitro-claim
+phishing-login
+carding-shop
+fake-support-bot
+spam-broadcast
+investment-guaranteed
+کلاهبرداری-فوری
+شارژ-رایگان-تضمینی

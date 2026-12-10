@@ -265,3 +265,28 @@ func TestConcurrentLoggingSafety(t *testing.T) {
 		t.Fatalf("unexpected concurrent count: %s", w.Body.String())
 	}
 }
+
+func TestGlobalFilterMetrics(t *testing.T) {
+	var nilMetrics *Metrics
+	nilMetrics.IncGlobalFilterReload(true)
+	nilMetrics.IncGlobalFilterReload(false)
+
+	m := &Metrics{}
+	m.Set("tgm_global_filter_words_total", 128)
+	m.IncGlobalFilterReload(true)
+	m.IncGlobalFilterReload(true)
+	m.IncGlobalFilterReload(false)
+
+	w := httptest.NewRecorder()
+	m.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := w.Body.String()
+	for _, want := range []string{
+		"tgm_global_filter_words_total 128\n",
+		"tgm_global_filter_reloads_total{result=\"ok\"} 2\n",
+		"tgm_global_filter_reloads_total{result=\"error\"} 1\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing metric line %q in:\n%s", want, body)
+		}
+	}
+}

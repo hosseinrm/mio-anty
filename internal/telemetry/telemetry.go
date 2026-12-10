@@ -232,13 +232,15 @@ func Event(ctx context.Context, l *slog.Logger, level slog.Level, name, code str
 }
 
 type Metrics struct {
-	values        sync.Map
-	gauges        sync.Map
-	counterSeries atomic.Int32
-	gaugeSeries   atomic.Int32
-	durationCount atomic.Uint64
-	durationNS    atomic.Uint64
-	buckets       [8]atomic.Uint64
+	values                 sync.Map
+	gauges                 sync.Map
+	counterSeries          atomic.Int32
+	gaugeSeries            atomic.Int32
+	durationCount          atomic.Uint64
+	durationNS             atomic.Uint64
+	buckets                [8]atomic.Uint64
+	globalFilterReloadsOK  atomic.Uint64
+	globalFilterReloadsErr atomic.Uint64
 }
 
 func ValidMetricName(name string) bool {
@@ -315,6 +317,19 @@ func (m *Metrics) Observe(d time.Duration) {
 	}
 }
 
+// IncGlobalFilterReload records a bounded global-filter L1 reload outcome
+// exposed as tgm_global_filter_reloads_total{result="ok|error"}.
+func (m *Metrics) IncGlobalFilterReload(ok bool) {
+	if m == nil {
+		return
+	}
+	if ok {
+		m.globalFilterReloadsOK.Add(1)
+		return
+	}
+	m.globalFilterReloadsErr.Add(1)
+}
+
 func (m *Metrics) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if m == nil {
 		http.Error(w, "metrics unavailable", http.StatusServiceUnavailable)
@@ -352,6 +367,7 @@ func (m *Metrics) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "checker_evaluation_duration_seconds_bucket{le=\"%g\"} %d\n", b, m.buckets[i].Load())
 	}
 	fmt.Fprintf(w, "checker_evaluation_duration_seconds_bucket{le=\"+Inf\"} %d\nchecker_evaluation_duration_seconds_count %d\nchecker_evaluation_duration_seconds_sum %g\n", m.durationCount.Load(), m.durationCount.Load(), float64(m.durationNS.Load())/1e9)
+	fmt.Fprintf(w, "tgm_global_filter_reloads_total{result=\"ok\"} %d\ntgm_global_filter_reloads_total{result=\"error\"} %d\n", m.globalFilterReloadsOK.Load(), m.globalFilterReloadsErr.Load())
 	var s runtime.MemStats
 	runtime.ReadMemStats(&s)
 	fmt.Fprintf(w, "go_goroutines %d\ngo_memstats_heap_alloc_bytes %d\n", runtime.NumGoroutine(), s.HeapAlloc)

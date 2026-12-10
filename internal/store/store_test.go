@@ -21,7 +21,7 @@ func TestEmbeddedMigrationsOrderAndIntegrity(t *testing.T) {
 		t.Fatalf("glob embedded migrations: %v", err)
 	}
 	sort.Strings(names)
-	const expectedCount = 20
+	const expectedCount = 21
 	if len(names) != expectedCount {
 		t.Fatalf("embedded migration count = %d, want %d (%v)", len(names), expectedCount, names)
 	}
@@ -872,5 +872,31 @@ func TestRemediationNilGuardsRevocationAndCaptionEncryption(t *testing.T) {
 		if _, err := s.ActiveGroupLink(ctx, sc); err == nil {
 			t.Fatal("ActiveGroupLink should fail on nil store/pool")
 		}
+		if err := s.UpsertGroupFilterWord(ctx, sc, "spam", "spam", "DENY"); err == nil {
+			t.Fatal("UpsertGroupFilterWord should fail on nil store/pool")
+		}
+		if err := s.DeleteGroupFilterWord(ctx, sc, "spam"); err == nil {
+			t.Fatal("DeleteGroupFilterWord should fail on nil store/pool")
+		}
+		if err := s.SetUseDefaultFilter(ctx, sc, false); err == nil {
+			t.Fatal("SetUseDefaultFilter should fail on nil store/pool")
+		}
+	}
+
+	guardStore := &Store{BotID: 100}
+	if err := guardStore.UpsertGroupFilterWord(ctx, sc, "", "spam", "DENY"); err == nil {
+		t.Fatal("UpsertGroupFilterWord should reject empty raw word")
+	}
+	if err := guardStore.UpsertGroupFilterWord(ctx, sc, "spam", "   ", "DENY"); err == nil {
+		t.Fatal("UpsertGroupFilterWord should reject blank normalized word")
+	}
+	if err := guardStore.UpsertGroupFilterWord(ctx, sc, "spam", "spam", "BOGUS"); err == nil {
+		t.Fatal("UpsertGroupFilterWord should reject invalid filter action")
+	}
+	if err := guardStore.DeleteGroupFilterWord(ctx, sc, "   "); err == nil {
+		t.Fatal("DeleteGroupFilterWord should reject blank normalized word")
+	}
+	if err := guardStore.SetUseDefaultFilter(ctx, model.Scope{BotID: 200, ChatID: -1001}, false); err == nil {
+		t.Fatal("SetUseDefaultFilter should reject cross-bot scope")
 	}
 }

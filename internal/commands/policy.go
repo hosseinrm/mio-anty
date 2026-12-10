@@ -10,6 +10,7 @@ import (
 	"groupmanager/internal/model"
 	"groupmanager/internal/redisstate"
 	"groupmanager/internal/telegram"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -239,13 +240,117 @@ func updateGroupLockParameters(l *model.Lock, enabled, wasEnabled bool, previous
 	}
 	return nil
 }
+const telegramMaxMessageUTF16 = 4096
+
+func boolToggle(args []string) (bool, error) {
+	if len(args) != 1 {
+		return false, input("Use On or Off (or true/false).")
+	}
+	switch strings.ToLower(args[0]) {
+	case "on", "true":
+		return true, nil
+	case "off", "false":
+		return false, nil
+	}
+	return false, input("Use On or Off (or true/false).")
+}
+
+func (e *Engine) readFilterPolicy(ctx context.Context, k commandContext, permission string) (model.Policy, error) {
+	fs := e.filterStore()
+	if fs == nil {
+		return model.Policy{}, errors.New("command store unavailable")
+	}
+	p, err := fs.LoadPolicy(ctx, k.scope)
+	if err != nil {
+		return p, err
+	}
+	if !authorized(p, k.actor, permission) {
+		return p, errDenied
+	}
+	return p, nil
+}
+
+func (e *Engine) publishPolicyChange(ctx context.Context, k commandContext, activeReply string) Result {
+	var actErr error
+	if e.Activate != nil {
+		actErr = e.Activate(ctx, k.scope)
+	} else if e.Redis != nil {
+		if fs := e.filterStore(); fs != nil {
+			updated, err := fs.LoadPolicy(ctx, k.scope)
+			if err != nil {
+				actErr = err
+			} else {
+				actErr = e.Redis.Publish(ctx, updated)
+			}
+		}
+	}
+	if actErr != nil {
+		r := e.reply(k, "Saved durably; runtime activation is pending.")
+		r.Saved = true
+		return r
+	}
+	r := e.reply(k, activeReply)
+	r.Saved = true
+	return r
+}
+
+func policyHasAllow(p model.Policy, normWord string) bool {
+	for _, w := range p.CustomAllow {
+		if model.NormalizeText(strings.TrimSpace(w)) == normWord {
+			return true
+		}
+	}
+	for _, f := range p.Filters {
+		if !f.Enabled || !strings.EqualFold(f.Action, "ALLOW") {
+			continue
+		}
+		if f.Normalized == normWord || model.NormalizeText(strings.TrimSpace(f.Term)) == normWord {
+			return true
+		}
+	}
+	return false
+}
+
+func policyHasDeny(p model.Policy, normWord string) bool {
+	for _, w := range p.CustomDeny {
+		if model.NormalizeText(strings.TrimSpace(w)) == normWord {
+			return true
+		}
+	}
+	for _, f := range p.Filters {
+		if !f.Enabled || strings.EqualFold(f.Action, "ALLOW") {
+			continue
+		}
+		if f.Normalized == normWord || model.NormalizeText(strings.TrimSpace(f.Term)) == normWord {
+			return true
+		}
+	}
+	return false
+}
+
+func validateFilterTerm(raw string) (string, string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || !utf8.ValidString(trimmed) || utf8.RuneCountInString(trimmed) > 256 {
+		return "", "", input("Filter term must contain 1–256 characters.")
+	}
+	normWord := model.NormalizeText(trimmed)
+	if normWord == "" {
+		return "", "", input("Filter term must contain 1–256 characters.")
+	}
+	return trimmed, normWord, nil
+}
+
 func (e *Engine) filterCommand(ctx context.Context, k commandContext) (Result, error) {
 	if k.c.Name == "filterlist" {
-		p, err := e.read(ctx, k, "MANAGE_FILTERS")
+		p, err := e.readFilterPolicy(ctx, k, "MANAGE_FILTERS")
 		if err != nil {
 			return e.deniedOrError(ctx, k, err)
 		}
-		rows := []string{"Filter List:"}
+		defaultState := "OFF"
+		if p.DefaultFilterEnabled() {
+			defaultState = "ON"
+		}
+		rows := []string{"Filter List (Global Default: " + defaultState + "):"}
 		for _, f := range p.Filters {
 			if f.Enabled {
 				rows = append(rows, f.Term+" ["+f.Action+"]")
@@ -254,7 +359,7 @@ func (e *Engine) filterCommand(ctx context.Context, k commandContext) (Result, e
 		return e.reply(k, strings.Join(rows, "\n")), nil
 	}
 	if k.c.Name == "filter" || k.c.Name == "panel pv" {
-		if _, err := e.read(ctx, k, "MANAGE_FILTERS"); err != nil {
+		if _, err := e.readFilterPolicy(ctx, k, "MANAGE_FILTERS"); err != nil {
 			return e.deniedOrError(ctx, k, err)
 		}
 		if e.Redis == nil {
@@ -271,17 +376,271 @@ func (e *Engine) filterCommand(ctx context.Context, k commandContext) (Result, e
 		k.m = &telegram.Message{Chat: telegram.Chat{ID: chat}}
 		return e.replyMarkup(k, "Send one filter term per message. Finish ends this session; it also expires after 15 minutes.", keyboard([]button{{"Finish", callbackData(s, "finish")}})), nil
 	}
-	return e.change(ctx, k, "MANAGE_FILTERS", func(p *model.Policy) error { return mutateFilter(p, k.c.Name, k.c.RawArgs) })
-}
-func mutateFilter(p *model.Policy, command, term string) error {
-	term = strings.TrimSpace(term)
-	if term == "" || utf8.RuneCountInString(term) > 256 {
-		return input("Filter term must contain 1–256 characters.")
+	if k.c.Name == "defaultfilter" {
+		if _, err := e.readFilterPolicy(ctx, k, "MANAGE_FILTERS"); err != nil {
+			return e.deniedOrError(ctx, k, err)
+		}
+		enabled, err := boolToggle(k.c.Args)
+		if err != nil {
+			return e.reply(k, strings.TrimPrefix(err.Error(), "invalid command input: ")), nil
+		}
+		fs := e.filterStore()
+		if err := fs.SetUseDefaultFilter(ctx, k.scope, enabled); err != nil {
+			return Result{}, err
+		}
+		state := "OFF"
+		if enabled {
+			state = "ON"
+		}
+		return e.publishPolicyChange(ctx, k, "Global default filter set to "+state+"."), nil
 	}
-	normalized := checker.NormalizeText(term)
+
+	p, err := e.readFilterPolicy(ctx, k, "MANAGE_FILTERS")
+	if err != nil {
+		return e.deniedOrError(ctx, k, err)
+	}
+	rawTerm, normWord, err := validateFilterTerm(k.c.RawArgs)
+	if err != nil {
+		return e.reply(k, strings.TrimPrefix(err.Error(), "invalid command input: ")), nil
+	}
+	fs := e.filterStore()
+	inGlobal := e.GlobalFilter != nil && e.GlobalFilter.Contains(normWord)
+
+	switch k.c.Name {
+	case "addfilter":
+		if policyHasAllow(p, normWord) && inGlobal {
+			if err := fs.DeleteGroupFilterWord(ctx, k.scope, normWord); err != nil {
+				return Result{}, err
+			}
+			return e.publishPolicyChange(ctx, k, "Removed group exemption; global default filter restored for this word."), nil
+		}
+		if err := fs.UpsertGroupFilterWord(ctx, k.scope, rawTerm, normWord, "DENY"); err != nil {
+			return Result{}, err
+		}
+		return e.publishPolicyChange(ctx, k, "Configuration saved and active."), nil
+	case "filterwarn", "filterban", "filtermute":
+		action := map[string]string{"filterwarn": "WARN", "filterban": "BAN", "filtermute": "MUTE"}[k.c.Name]
+		if err := fs.UpsertGroupFilterWord(ctx, k.scope, rawTerm, normWord, action); err != nil {
+			return Result{}, err
+		}
+		return e.publishPolicyChange(ctx, k, "Configuration saved and active."), nil
+	case "remfilter":
+		if policyHasDeny(p, normWord) {
+			if err := fs.DeleteGroupFilterWord(ctx, k.scope, normWord); err != nil {
+				return Result{}, err
+			}
+		}
+		if inGlobal {
+			if err := fs.UpsertGroupFilterWord(ctx, k.scope, rawTerm, normWord, "ALLOW"); err != nil {
+				return Result{}, err
+			}
+			return e.publishPolicyChange(ctx, k, "Word exempted for this group."), nil
+		}
+		return e.publishPolicyChange(ctx, k, "Configuration saved and active."), nil
+	default:
+		return e.reply(k, "Invalid filter action."), nil
+	}
+}
+
+func normalizeGlobalFilterArgs(args []string) []string {
+	seen := make(map[string]struct{}, len(args))
+	out := make([]string, 0, len(args))
+	for _, raw := range args {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" || !utf8.ValidString(trimmed) || utf8.RuneCountInString(trimmed) > 256 {
+			continue
+		}
+		norm := model.NormalizeText(trimmed)
+		if norm == "" {
+			continue
+		}
+		if _, dup := seen[norm]; dup {
+			continue
+		}
+		seen[norm] = struct{}{}
+		out = append(out, norm)
+	}
+	return out
+}
+
+func (e *Engine) globalFilterCommand(ctx context.Context, k commandContext) (Result, error) {
+	k.scope.ChatID = 0
+	if k.m == nil || k.m.Chat.Type != "private" || k.m.Chat.ID <= 0 || !e.isSuperAdmin(k.actor) {
+		return e.deniedOrError(ctx, k, errDenied)
+	}
+	gs := e.globalStore()
+	if gs == nil {
+		return e.replySingle(k, "Global filter store is temporarily unavailable."), nil
+	}
+	if len(k.c.Args) == 0 {
+		return e.replySingle(k, "Usage: /gfilter <add|remove|count|list> [args...]"), nil
+	}
+	sub := strings.ToLower(k.c.Args[0])
+	args := k.c.Args[1:]
+	switch sub {
+	case "add":
+		if len(args) == 0 {
+			return e.replySingle(k, "Usage: /gfilter add <word1> [word2 ...]"), nil
+		}
+		words := normalizeGlobalFilterArgs(args)
+		if len(words) == 0 {
+			return e.replySingle(k, "Provide at least one valid filter word (1–256 characters)."), nil
+		}
+		added, err := gs.AddGlobalFilters(ctx, words...)
+		if err != nil {
+			return Result{}, err
+		}
+		return e.replySingle(k, fmt.Sprintf("Added %d global filter word(s) (%d submitted).", added, len(words))), nil
+	case "remove":
+		if len(args) == 0 {
+			return e.replySingle(k, "Usage: /gfilter remove <word1> [word2 ...]"), nil
+		}
+		words := normalizeGlobalFilterArgs(args)
+		if len(words) == 0 {
+			return e.replySingle(k, "Provide at least one valid filter word (1–256 characters)."), nil
+		}
+		removed, err := gs.RemoveGlobalFilters(ctx, words...)
+		if err != nil {
+			return Result{}, err
+		}
+		return e.replySingle(k, fmt.Sprintf("Removed %d global filter word(s) (%d submitted).", removed, len(words))), nil
+	case "count":
+		if len(args) != 0 {
+			return e.replySingle(k, "Usage: /gfilter count"), nil
+		}
+		words, err := gs.ListGlobalFilters(ctx)
+		if err != nil {
+			return Result{}, err
+		}
+		return e.replySingle(k, fmt.Sprintf("Global default filter contains %d word(s).", len(words))), nil
+	case "list":
+		page := 1
+		if len(args) > 1 {
+			return e.replySingle(k, "Usage: /gfilter list [page]"), nil
+		}
+		if len(args) == 1 {
+			n, err := strconv.Atoi(args[0])
+			if err != nil || n < 1 {
+				return e.replySingle(k, "Usage: /gfilter list [page]"), nil
+			}
+			page = n
+		}
+		words, err := gs.ListGlobalFilters(ctx)
+		if err != nil {
+			return Result{}, err
+		}
+		return e.replySingle(k, formatGlobalFilterList(words, page, telegramMaxMessageUTF16)), nil
+	default:
+		return e.replySingle(k, "Unknown /gfilter subcommand. Use: add, remove, count, or list."), nil
+	}
+}
+
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r > 0xFFFF {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
+func truncateUTF16(s string, maxUnits int) string {
+	if maxUnits <= 0 {
+		return ""
+	}
+	units := 0
+	for i, r := range s {
+		w := 1
+		if r > 0xFFFF {
+			w = 2
+		}
+		if units+w > maxUnits {
+			return s[:i]
+		}
+		units += w
+	}
+	return s
+}
+
+func formatGlobalFilterList(words []string, page, maxUTF16 int) string {
+	if maxUTF16 <= 0 || maxUTF16 > telegramMaxMessageUTF16 {
+		maxUTF16 = telegramMaxMessageUTF16
+	}
+	if page < 1 {
+		page = 1
+	}
+	if len(words) == 0 {
+		return "Global default filter list is empty (0 words)."
+	}
+	sorted := slices.Clone(words)
+	slices.Sort(sorted)
+
+	total := len(sorted)
+	maxHeader := utf16Len(fmt.Sprintf("Global Filter Words (%d total, page %d/%d):", total, total, total))
+	maxFooter := utf16Len(fmt.Sprintf("\n... and %d more (use /gfilter list %d)", total, total+1))
+	bodyBudget := maxUTF16 - maxHeader - maxFooter
+	if bodyBudget < 16 {
+		bodyBudget = 16
+	}
+
+	pages := make([][]string, 0, 1)
+	var cur []string
+	curUnits := 0
+	for _, w := range sorted {
+		entry := w
+		entryUnits := 1 + utf16Len(entry) // leading '\n' + word
+		if entryUnits > bodyBudget {
+			entry = truncateUTF16(entry, bodyBudget-1)
+			entryUnits = 1 + utf16Len(entry)
+		}
+		if len(cur) > 0 && curUnits+entryUnits > bodyBudget {
+			pages = append(pages, cur)
+			cur = nil
+			curUnits = 0
+		}
+		cur = append(cur, entry)
+		curUnits += entryUnits
+	}
+	if len(cur) > 0 {
+		pages = append(pages, cur)
+	}
+
+	totalPages := len(pages)
+	if page > totalPages {
+		return truncateUTF16(fmt.Sprintf("Page %d is out of range (total pages: %d, total words: %d).", page, totalPages, total), maxUTF16)
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "Global Filter Words (%d total, page %d/%d):", total, page, totalPages)
+	for _, w := range pages[page-1] {
+		b.WriteByte('\n')
+		b.WriteString(w)
+	}
+	shown := 0
+	for i := 0; i < page; i++ {
+		shown += len(pages[i])
+	}
+	if remaining := total - shown; remaining > 0 {
+		fmt.Fprintf(&b, "\n... and %d more (use /gfilter list %d)", remaining, page+1)
+	}
+	out := b.String()
+	if utf16Len(out) > maxUTF16 {
+		return truncateUTF16(out, maxUTF16)
+	}
+	return out
+}
+
+func mutateFilter(p *model.Policy, command, term string) error {
+	term, normalized, err := validateFilterTerm(term)
+	if err != nil {
+		return err
+	}
 	if command == "remfilter" {
 		for i := range p.Filters {
-			if p.Filters[i].Normalized == normalized || checker.NormalizeText(p.Filters[i].Term) == normalized {
+			if p.Filters[i].Normalized == normalized || model.NormalizeText(p.Filters[i].Term) == normalized {
 				p.Filters[i].Enabled = false
 			}
 		}
@@ -292,7 +651,7 @@ func mutateFilter(p *model.Policy, command, term string) error {
 		return input("Invalid filter action.")
 	}
 	for i := range p.Filters {
-		if checker.NormalizeText(p.Filters[i].Term) == normalized {
+		if model.NormalizeText(p.Filters[i].Term) == normalized {
 			p.Filters[i].Enabled = true
 			p.Filters[i].Action = action
 			return nil

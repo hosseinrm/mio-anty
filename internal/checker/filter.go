@@ -72,7 +72,7 @@ type matcher struct {
 func compileMatcher(filters []model.Filter) *matcher {
 	m := &matcher{}
 	for _, f := range filters {
-		if !f.Enabled {
+		if !f.Enabled || f.Action == "ALLOW" {
 			continue
 		}
 		term := NormalizeText(f.Term)
@@ -84,6 +84,35 @@ func compileMatcher(filters []model.Filter) *matcher {
 	}
 	// Measured baseline: a normalized substring scan is simpler and faster for
 	// <=128 patterns; skip trie allocation when the small matcher is used.
+	if len(m.patterns) <= smallMatcherThreshold {
+		return m
+	}
+	m.buildTrie()
+	return m
+}
+
+// compileGlobalMatcher compiles an immutable matcher from already-normalized,
+// deduplicated global filter words. It uses the small substring scan for
+// <=128 words and builds the Aho-Corasick trie for larger lists.
+func compileGlobalMatcher(normWords []string) *matcher {
+	m := &matcher{
+		patterns: make([]pattern, 0, len(normWords)),
+	}
+	for _, w := range normWords {
+		if w == "" {
+			continue
+		}
+		m.patterns = append(m.patterns, pattern{
+			filter: model.Filter{
+				Term:       w,
+				Normalized: w,
+				MatchMode:  "SUBSTRING",
+				Action:     "DELETE",
+				Enabled:    true,
+			},
+			term: w,
+		})
+	}
 	if len(m.patterns) <= smallMatcherThreshold {
 		return m
 	}
@@ -158,11 +187,78 @@ func (m *matcher) matchInto(text string, dst []model.Violation) []model.Violatio
 	if m == nil || len(m.patterns) == 0 || text == "" {
 		return dst
 	}
-	text = NormalizeText(text)
+	return m.matchNormalizedInto(NormalizeText(text), dst)
+}
+
+func (m *matcher) matchNormalizedInto(text string, dst []model.Violation) []model.Violation {
+	if m == nil || len(m.patterns) == 0 || text == "" {
+		return dst
+	}
 	if len(m.patterns) <= smallMatcherThreshold || len(m.nodes) == 0 {
 		return m.matchSmallInto(text, dst)
 	}
 	return m.matchTrieInto(text, dst)
+}
+
+func (m *matcher) matchFirstExcluding(normText string, allow map[string]struct{}) (string, bool) {
+	if m == nil || len(m.patterns) == 0 || normText == "" {
+		return "", false
+	}
+	if len(m.patterns) <= smallMatcherThreshold || len(m.nodes) == 0 {
+		return m.matchSmallFirstExcluding(normText, allow)
+	}
+	return m.matchTrieFirstExcluding(normText, allow)
+}
+
+func (m *matcher) matchSmallFirstExcluding(normText string, allow map[string]struct{}) (string, bool) {
+	if len(allow) == 0 {
+		for _, p := range m.patterns {
+			if strings.Contains(normText, p.term) {
+				return p.term, true
+			}
+		}
+		return "", false
+	}
+	for _, p := range m.patterns {
+		if _, exempted := allow[p.term]; exempted {
+			continue
+		}
+		if strings.Contains(normText, p.term) {
+			return p.term, true
+		}
+	}
+	return "", false
+}
+
+func (m *matcher) matchTrieFirstExcluding(normText string, allow map[string]struct{}) (string, bool) {
+	hasAllow := len(allow) > 0
+	state := 0
+	for i := 0; i < len(normText); i++ {
+		c := normText[i]
+		for state != 0 {
+			if _, ok := m.nodes[state].lookup(c); ok {
+				break
+			}
+			state = int(m.nodes[state].fail)
+		}
+		if n, ok := m.nodes[state].lookup(c); ok {
+			state = n
+		}
+		outputs := m.nodes[state].output
+		if len(outputs) == 0 {
+			continue
+		}
+		if !hasAllow {
+			return m.patterns[outputs[0]].term, true
+		}
+		for _, idx := range outputs {
+			term := m.patterns[idx].term
+			if _, exempted := allow[term]; !exempted {
+				return term, true
+			}
+		}
+	}
+	return "", false
 }
 
 func (m *matcher) matchTrieInto(text string, out []model.Violation) []model.Violation {

@@ -17,15 +17,60 @@ import (
 	"time"
 )
 
+// GroupFilterStore is the narrow persistence contract for per-group filter
+// overrides and the default-filter toggle. *store.Store satisfies it.
+type GroupFilterStore interface {
+	LoadPolicy(ctx context.Context, sc model.Scope) (model.Policy, error)
+	UpsertGroupFilterWord(ctx context.Context, sc model.Scope, rawWord, normWord, action string) error
+	DeleteGroupFilterWord(ctx context.Context, sc model.Scope, normWord string) error
+	SetUseDefaultFilter(ctx context.Context, sc model.Scope, enabled bool) error
+}
+
+// GlobalFilterStore is the narrow persistence contract for SuperAdmin global
+// filter mutations and reads. *redisstate.Client satisfies it.
+type GlobalFilterStore interface {
+	AddGlobalFilters(ctx context.Context, normWords ...string) (int64, error)
+	RemoveGlobalFilters(ctx context.Context, normWords ...string) (int64, error)
+	ListGlobalFilters(ctx context.Context) ([]string, error)
+}
+
 type Engine struct {
-	Logger    *slog.Logger
-	Metrics   *telemetry.Metrics
-	Store     *store.Store
-	Redis     *redisstate.Client
-	Snapshots *checker.Registry
-	Telegram  *telegram.Client
-	BotID     int64
-	Activate  func(context.Context, model.Scope) error
+	Logger       *slog.Logger
+	Metrics      *telemetry.Metrics
+	Store        *store.Store
+	FilterStore  GroupFilterStore
+	Redis        *redisstate.Client
+	GlobalFilter *checker.GlobalFilterManager
+	GlobalStore  GlobalFilterStore
+	Snapshots    *checker.Registry
+	Telegram     *telegram.Client
+	BotID        int64
+	SuperAdmins  map[int64]bool
+	Activate     func(context.Context, model.Scope) error
+}
+
+func (e *Engine) filterStore() GroupFilterStore {
+	if e.FilterStore != nil {
+		return e.FilterStore
+	}
+	if e.Store != nil {
+		return e.Store
+	}
+	return nil
+}
+
+func (e *Engine) globalStore() GlobalFilterStore {
+	if e.GlobalStore != nil {
+		return e.GlobalStore
+	}
+	if e.Redis != nil {
+		return e.Redis
+	}
+	return nil
+}
+
+func (e *Engine) isSuperAdmin(actor int64) bool {
+	return actor > 0 && len(e.SuperAdmins) > 0 && e.SuperAdmins[actor]
 }
 type Result struct {
 	Handled bool
@@ -87,6 +132,9 @@ func telegramTextChunks(text string, limit int) []string {
 	chunks = append(chunks, text[start:])
 	return chunks
 }
+func (e *Engine) replySingle(k commandContext, text string) Result {
+	return Result{Handled: true, Actions: []store.Action{e.action(k, "sendMessage", map[string]any{"chat_id": k.m.Chat.ID, "text": text}, false, "reply")}}
+}
 func (e *Engine) replyMarkup(k commandContext, text string, markup any) Result {
 	return Result{Handled: true, Actions: []store.Action{e.action(k, "sendMessage", map[string]any{"chat_id": k.m.Chat.ID, "text": text, "reply_markup": markup}, false, "reply")}}
 }
@@ -145,6 +193,9 @@ func (e *Engine) Handle(ctx context.Context, u telegram.Update) (Result, error) 
 	}
 	if m.Chat.Type == "private" && c.Name == "/start" {
 		return e.menu(ctx, k)
+	}
+	if c.Name == "/gfilter" {
+		return e.globalFilterCommand(ctx, k)
 	}
 	hasInputSession := false
 	if e.Redis != nil {
@@ -320,7 +371,24 @@ func (e *Engine) target(ctx context.Context, k commandContext) (model.User, []st
 	}
 	return member.User, args, nil
 }
+func isFilterCommand(name string) bool {
+	switch name {
+	case "addfilter", "filterwarn", "filterban", "filtermute", "remfilter", "filterlist", "defaultfilter", "filter", "panel pv":
+		return true
+	}
+	return false
+}
 func (e *Engine) dispatch(ctx context.Context, k commandContext) (Result, error) {
+	if isFilterCommand(k.c.Name) {
+		fs := e.filterStore()
+		if fs == nil {
+			return Result{}, errors.New("command store unavailable")
+		}
+		if _, err := fs.LoadPolicy(ctx, k.scope); err != nil {
+			return e.deniedOrError(ctx, k, err)
+		}
+		return e.filterCommand(ctx, k)
+	}
 	if e.Store == nil {
 		return Result{}, errors.New("command store unavailable")
 	}
@@ -331,8 +399,6 @@ func (e *Engine) dispatch(ctx context.Context, k commandContext) (Result, error)
 	switch c.Name {
 	case "lock", "unlock", "limit", "limitcount", "limittime", "strict", "strictmode", "strictmute", "setmaxchar", "setminchar", "flood", "floodmode", "floodcount":
 		return e.policyCommand(ctx, k)
-	case "addfilter", "filterwarn", "filterban", "filtermute", "remfilter", "filterlist", "filter", "panel pv":
-		return e.filterCommand(ctx, k)
 	case "promote", "demote", "settempmod", "setvip", "remvip", "settempvip", "exempt", "remexempt", "modlist", "viplist", "exemptlist", "ownerlist", "upanel":
 		return e.roleCommand(ctx, k)
 	case "settings":

@@ -140,11 +140,15 @@ func BenchmarkSnapshotReplacement(b *testing.B) {
 	}
 }
 func BenchmarkFullEvaluationVIPBypass(b *testing.B) {
+	g := NewGlobalFilterManager()
+	g.ReplaceWords(globalWordList(1000))
+
 	p := benchmarkPolicy(100)
 	p.Members[42] = model.Member{Role: "VIP"}
 	e := engineFor(b, p)
+	e.GlobalFilter = g
 	m := messageFixture()
-	m.Text = "A VIP message with https://example.org and blocked-term-0001"
+	m.Text = "A VIP message with https://example.org and blocked-term-0001 and global-filler-term-0001"
 	b.ReportAllocs()
 	for b.Loop() {
 		d, err := e.Evaluate(context.Background(), m)

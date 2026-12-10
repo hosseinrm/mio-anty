@@ -406,3 +406,116 @@ func TestPostgresExemptRolePersistenceAndPromotion(t *testing.T) {
 		t.Fatalf("relational role_code after promotion = %q (err=%v), want VIP", roleCode, err)
 	}
 }
+
+func TestPostgresFilterOverridesAndDefaultToggle(t *testing.T) {
+	s, sc := testStore(t)
+	ctx := context.Background()
+
+	// Confirm the runtime role (tgm_app) is not a superuser.
+	var isSuper bool
+	if err := s.Pool.QueryRow(ctx, "SELECT rolsuper FROM pg_roles WHERE rolname=current_user").Scan(&isSuper); err != nil || isSuper {
+		t.Fatalf("runtime role must be non-superuser: isSuper=%v err=%v", isSuper, err)
+	}
+
+	// 1. Newly registered groups default use_default_filter to true.
+	p, err := s.LoadPolicy(ctx, sc)
+	if err != nil {
+		t.Fatalf("initial LoadPolicy: %v", err)
+	}
+	if p.UseDefaultFilter == nil || !*p.UseDefaultFilter || !p.DefaultFilterEnabled() {
+		t.Fatalf("expected initial use_default_filter=true, got %+v", p.UseDefaultFilter)
+	}
+	if len(p.CustomDeny) != 0 || len(p.CustomAllow) != 0 {
+		t.Fatalf("expected empty initial custom filter splits, got deny=%v allow=%v", p.CustomDeny, p.CustomAllow)
+	}
+
+	// 2. Toggle use_default_filter false -> true and verify persistence + revision bump.
+	if err := s.SetUseDefaultFilter(ctx, sc, false); err != nil {
+		t.Fatalf("SetUseDefaultFilter(false): %v", err)
+	}
+	p, err = s.LoadPolicy(ctx, sc)
+	if err != nil {
+		t.Fatalf("LoadPolicy after disable default filter: %v", err)
+	}
+	if p.UseDefaultFilter == nil || *p.UseDefaultFilter || p.DefaultFilterEnabled() {
+		t.Fatalf("expected use_default_filter=false, got %v", p.UseDefaultFilter)
+	}
+	if p.Revision != 2 {
+		t.Fatalf("expected revision=2 after toggle, got %d", p.Revision)
+	}
+	if err := s.SetUseDefaultFilter(ctx, sc, true); err != nil {
+		t.Fatalf("SetUseDefaultFilter(true): %v", err)
+	}
+	p, err = s.LoadPolicy(ctx, sc)
+	if err != nil || !p.DefaultFilterEnabled() || p.Revision != 3 {
+		t.Fatalf("expected use_default_filter=true rev=3, got enabled=%v rev=%d err=%v", p.DefaultFilterEnabled(), p.Revision, err)
+	}
+
+	// 3. Upsert word as DENY -> verify 1 row and split into CustomDeny.
+	if err := s.UpsertGroupFilterWord(ctx, sc, "BadWord", "BadWord", "DENY"); err != nil {
+		t.Fatalf("UpsertGroupFilterWord DENY: %v", err)
+	}
+	var count int
+	var dbAction string
+	if err := s.Pool.QueryRow(ctx, "SELECT count(*), min(action) FROM moderation.filter_terms WHERE bot_id=$1 AND chat_id=$2 AND normalized_term=$3", sc.BotID, sc.ChatID, "badword").Scan(&count, &dbAction); err != nil || count != 1 || dbAction != "DENY" {
+		t.Fatalf("expected 1 DENY row, got count=%d action=%q err=%v", count, dbAction, err)
+	}
+	p, err = s.LoadPolicy(ctx, sc)
+	if err != nil {
+		t.Fatalf("LoadPolicy after DENY upsert: %v", err)
+	}
+	if len(p.CustomDeny) != 1 || p.CustomDeny[0] != "badword" || len(p.CustomAllow) != 0 {
+		t.Fatalf("unexpected filter split after DENY: deny=%v allow=%v", p.CustomDeny, p.CustomAllow)
+	}
+	if len(p.Filters) != 1 || p.Filters[0].Action != "DELETE" || !p.Filters[0].Enabled {
+		t.Fatalf("expected DENY mapped to DELETE in Policy.Filters, got %+v", p.Filters)
+	}
+
+	// 4. Upsert same word as ALLOW -> flips action in place without duplicate rows.
+	if err := s.UpsertGroupFilterWord(ctx, sc, "BadWord", "badword", "ALLOW"); err != nil {
+		t.Fatalf("UpsertGroupFilterWord ALLOW: %v", err)
+	}
+	if err := s.Pool.QueryRow(ctx, "SELECT count(*), min(action) FROM moderation.filter_terms WHERE bot_id=$1 AND chat_id=$2 AND normalized_term=$3", sc.BotID, sc.ChatID, "badword").Scan(&count, &dbAction); err != nil || count != 1 || dbAction != "ALLOW" {
+		t.Fatalf("expected 1 ALLOW row without duplicates, got count=%d action=%q err=%v", count, dbAction, err)
+	}
+	if err := s.UpsertGroupFilterWord(ctx, sc, "SecondBad", "secondbad", "DENY"); err != nil {
+		t.Fatalf("UpsertGroupFilterWord second DENY: %v", err)
+	}
+	p, err = s.LoadPolicy(ctx, sc)
+	if err != nil {
+		t.Fatalf("LoadPolicy after ALLOW flip + second DENY: %v", err)
+	}
+	if len(p.CustomAllow) != 1 || p.CustomAllow[0] != "badword" || len(p.CustomDeny) != 1 || p.CustomDeny[0] != "secondbad" {
+		t.Fatalf("unexpected filter split: deny=%v allow=%v", p.CustomDeny, p.CustomAllow)
+	}
+
+	// 5. Delete removes the row cleanly and leaves other words intact.
+	if err := s.DeleteGroupFilterWord(ctx, sc, "badword"); err != nil {
+		t.Fatalf("DeleteGroupFilterWord: %v", err)
+	}
+	if err := s.Pool.QueryRow(ctx, "SELECT count(*) FROM moderation.filter_terms WHERE bot_id=$1 AND chat_id=$2 AND normalized_term=$3", sc.BotID, sc.ChatID, "badword").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("expected 0 rows after delete, got count=%d err=%v", count, err)
+	}
+	p, err = s.LoadPolicy(ctx, sc)
+	if err != nil {
+		t.Fatalf("LoadPolicy after delete: %v", err)
+	}
+	if len(p.CustomAllow) != 0 || len(p.CustomDeny) != 1 || p.CustomDeny[0] != "secondbad" {
+		t.Fatalf("unexpected filter split after delete: deny=%v allow=%v", p.CustomDeny, p.CustomAllow)
+	}
+	// Idempotent delete on missing word does not bump revision or fail.
+	revBefore := p.Revision
+	if err := s.DeleteGroupFilterWord(ctx, sc, "nonexistent"); err != nil {
+		t.Fatalf("idempotent DeleteGroupFilterWord: %v", err)
+	}
+	p, err = s.LoadPolicy(ctx, sc)
+	if err != nil || p.Revision != revBefore {
+		t.Fatalf("idempotent delete changed revision: got %d want %d (err=%v)", p.Revision, revBefore, err)
+	}
+
+	// 6. Database CHECK constraint rejects invalid actions even on direct SQL.
+	if _, err := s.Pool.Exec(ctx, "INSERT INTO moderation.filter_terms(bot_id,chat_id,original_term,normalized_term,action) VALUES($1,$2,'x','x','BOGUS')", sc.BotID, sc.ChatID); err == nil {
+		t.Fatal("expected filter_terms_action_check to reject BOGUS action")
+	}
+}
+

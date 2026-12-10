@@ -17,7 +17,8 @@ var ErrPolicyUnavailable = errors.New("checker policy unavailable")
 var ErrDependencyUnavailable = errors.New("checker stateful dependency unavailable")
 var ErrInvalidMessage = errors.New("checker message identity invalid")
 
-// Snapshot has no exported writable state. Compile owns all maps, timestamps and
+// Snapshot is immutable after Compile; callers must treat exported fields
+// (including CustomAllow) as read-only. Compile owns all maps, timestamps and
 // slices so callers may continue editing their control-plane policy safely.
 type compiledCheck struct {
 	code   string
@@ -27,9 +28,11 @@ type compiledCheck struct {
 }
 
 type Snapshot struct {
-	policy  model.Policy
-	matcher *matcher
-	checks  []compiledCheck
+	policy           model.Policy
+	matcher          *matcher
+	checks           []compiledCheck
+	UseDefaultFilter bool
+	CustomAllow      map[string]struct{}
 }
 
 func clone(p model.Policy) (model.Policy, error) {
@@ -124,11 +127,15 @@ func Compile(p model.Policy) (*Snapshot, error) {
 		if !utf8.ValidString(f.Term) || strings.TrimSpace(f.Term) == "" || utf8.RuneCountInString(f.Term) > 256 {
 			return nil, errors.New("invalid filter term")
 		}
-		if f.MatchMode != "SUBSTRING" && f.MatchMode != "WORD" {
-			return nil, errors.New("invalid filter match mode")
-		}
 		switch f.Action {
 		case "DELETE", "WARN", "BAN", "MUTE":
+			if f.MatchMode != "SUBSTRING" && f.MatchMode != "WORD" {
+				return nil, errors.New("invalid filter match mode")
+			}
+		case "ALLOW":
+			if f.MatchMode != "" && f.MatchMode != "SUBSTRING" && f.MatchMode != "WORD" {
+				return nil, errors.New("invalid filter match mode")
+			}
 		default:
 			return nil, errors.New("invalid filter action")
 		}
@@ -141,7 +148,26 @@ func Compile(p model.Policy) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &Snapshot{policy: cp, matcher: compileMatcher(cp.Filters)}
+	var customAllow map[string]struct{}
+	for _, f := range cp.Filters {
+		if !f.Enabled || f.Action != "ALLOW" {
+			continue
+		}
+		norm := NormalizeText(strings.TrimSpace(f.Term))
+		if norm == "" {
+			continue
+		}
+		if customAllow == nil {
+			customAllow = make(map[string]struct{})
+		}
+		customAllow[norm] = struct{}{}
+	}
+	out := &Snapshot{
+		policy:           cp,
+		matcher:          compileMatcher(cp.Filters),
+		UseDefaultFilter: cp.DefaultFilterEnabled(),
+		CustomAllow:      customAllow,
+	}
 	for _, def := range definitions {
 		if def.Workflow || def.Code == "FILTER" || def.Code == "FLOOD" || def.Code == "LIMIT" {
 			continue

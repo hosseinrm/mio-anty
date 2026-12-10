@@ -20,9 +20,10 @@ type Counter interface {
 	Increment(context.Context, model.Scope, int64, string, int64, time.Duration, int64) (int64, error)
 }
 type Engine struct {
-	Provider SnapshotProvider
-	Counters Counter
-	Now      func() time.Time
+	Provider     SnapshotProvider
+	Counters     Counter
+	GlobalFilter *GlobalFilterManager
+	Now          func() time.Time
 }
 
 func validAction(s string) bool {
@@ -137,13 +138,45 @@ func (e *Engine) EvaluatePinned(ctx context.Context, m model.Message, s *Snapsho
 		violations = append(violations, model.Violation{Checker: check.code, Reason: "LOCK_" + check.code, Action: action, DurationSeconds: duration})
 	}
 	strictFilter := s.policy.StrictEnabled && s.policy.Strict["FILTER"]
-	if s.HasFilters() && !p.BypassesMode("FILTER", strictFilter) {
+	hasCustomFilters := s.HasFilters()
+	var globalMatcher *matcher
+	if s.UseDefaultFilter && e.GlobalFilter != nil {
+		if gm := e.GlobalFilter.matcher.Load(); gm != nil && len(gm.patterns) > 0 {
+			globalMatcher = gm
+		}
+	}
+	if (hasCustomFilters || globalMatcher != nil) && !p.BypassesMode("FILTER", strictFilter) {
 		before := len(violations)
+		var normText, normCaption string
 		if m.Text != "" {
-			violations = s.matcher.matchInto(m.Text, violations)
+			normText = NormalizeText(m.Text)
 		}
 		if m.Caption != "" {
-			violations = s.matcher.matchInto(m.Caption, violations)
+			normCaption = NormalizeText(m.Caption)
+		}
+		if hasCustomFilters {
+			if normText != "" {
+				violations = s.matcher.matchNormalizedInto(normText, violations)
+			}
+			if normCaption != "" {
+				violations = s.matcher.matchNormalizedInto(normCaption, violations)
+			}
+		}
+		if len(violations) == before && globalMatcher != nil {
+			matched := false
+			if normText != "" {
+				_, matched = globalMatcher.matchFirstExcluding(normText, s.CustomAllow)
+			}
+			if !matched && normCaption != "" {
+				_, matched = globalMatcher.matchFirstExcluding(normCaption, s.CustomAllow)
+			}
+			if matched {
+				violations = append(violations, model.Violation{
+					Checker: "FILTER",
+					Reason:  "GLOBAL_FILTER_MATCH",
+					Action:  "DELETE",
+				})
+			}
 		}
 		if strictFilter {
 			normalApplies := !p.BypassesMode("FILTER", false)

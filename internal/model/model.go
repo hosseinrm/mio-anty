@@ -72,6 +72,9 @@ type Policy struct {
 	Locks                 map[string]Lock            `json:"locks"`
 	Strict                map[string]bool            `json:"strict"`
 	Filters               []Filter                   `json:"filters"`
+	UseDefaultFilter      *bool                      `json:"use_default_filter,omitempty"`
+	CustomDeny            []string                   `json:"custom_deny,omitempty"`
+	CustomAllow           []string                   `json:"custom_allow,omitempty"`
 	Flood                 CounterPolicy              `json:"flood"`
 	Limit                 CounterPolicy              `json:"limit"`
 	MinChars              int                        `json:"min_chars"`
@@ -80,6 +83,13 @@ type Policy struct {
 	StrictAction          string                     `json:"strict_action"`
 	StrictDurationSeconds int                        `json:"strict_duration_seconds"`
 	Settings              map[string]json.RawMessage `json:"settings"`
+}
+
+// DefaultFilterEnabled reports whether the global default filter list is active
+// for this policy. Nil defaults to true so newly created and legacy policies
+// inherit the global filter without changing their existing content hash.
+func (p Policy) DefaultFilterEnabled() bool {
+	return p.UseDefaultFilter == nil || *p.UseDefaultFilter
 }
 
 // Hash uses encoding/json's stable string/integer-key map ordering. The hash is

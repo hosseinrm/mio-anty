@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -46,13 +47,15 @@ func (s *Store) LoadPolicy(ctx context.Context, sc model.Scope) (model.Policy, e
 }
 func loadPolicy(ctx context.Context, q queryer, sc model.Scope) (model.Policy, error) {
 	p := model.Policy{Scope: sc, Members: map[int64]model.Member{}, Locks: map[string]model.Lock{}, Strict: map[string]bool{}, Filters: []model.Filter{}, Settings: map[string]json.RawMessage{}, Capabilities: map[string]bool{}}
-	err := q.QueryRow(ctx, `SELECT h.current_revision,h.schema_version,CASE WHEN g.lifecycle_status<>'ACTIVE' THEN g.lifecycle_status ELSE a.status END,o.owner_user_id,p.strict_enabled,p.strict_mode,p.strict_duration_seconds,p.flood_enabled,p.flood_count,p.flood_window_ms,p.flood_action,p.message_limit_enabled,p.message_limit_count,p.message_limit_window_seconds,p.min_chars,p.max_chars FROM runtime.group_policy_heads h JOIN platform.group_bot_assignments a USING(bot_id,chat_id) JOIN platform.groups g USING(chat_id) JOIN platform.group_owner_links o USING(bot_id,chat_id) JOIN moderation.group_policies p USING(bot_id,chat_id) WHERE h.bot_id=$1 AND h.chat_id=$2 AND o.verification_status='VERIFIED'`, sc.BotID, sc.ChatID).Scan(&p.Revision, &p.SchemaVersion, &p.Lifecycle, &p.OwnerID, &p.StrictEnabled, &p.StrictAction, &p.StrictDurationSeconds, &p.Flood.Enabled, &p.Flood.Count, &p.Flood.WindowMS, &p.Flood.Action, &p.Limit.Enabled, &p.Limit.Count, &p.Limit.WindowMS, &p.MinChars, &p.MaxChars)
+	var useDefaultFilter bool
+	err := q.QueryRow(ctx, `SELECT h.current_revision,h.schema_version,CASE WHEN g.lifecycle_status<>'ACTIVE' THEN g.lifecycle_status ELSE a.status END,o.owner_user_id,p.strict_enabled,p.strict_mode,p.strict_duration_seconds,p.flood_enabled,p.flood_count,p.flood_window_ms,p.flood_action,p.message_limit_enabled,p.message_limit_count,p.message_limit_window_seconds,p.min_chars,p.max_chars,p.use_default_filter FROM runtime.group_policy_heads h JOIN platform.group_bot_assignments a USING(bot_id,chat_id) JOIN platform.groups g USING(chat_id) JOIN platform.group_owner_links o USING(bot_id,chat_id) JOIN moderation.group_policies p USING(bot_id,chat_id) WHERE h.bot_id=$1 AND h.chat_id=$2 AND o.verification_status='VERIFIED'`, sc.BotID, sc.ChatID).Scan(&p.Revision, &p.SchemaVersion, &p.Lifecycle, &p.OwnerID, &p.StrictEnabled, &p.StrictAction, &p.StrictDurationSeconds, &p.Flood.Enabled, &p.Flood.Count, &p.Flood.WindowMS, &p.Flood.Action, &p.Limit.Enabled, &p.Limit.Count, &p.Limit.WindowMS, &p.MinChars, &p.MaxChars, &useDefaultFilter)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, ErrNotFound
 	}
 	if err != nil {
 		return p, err
 	}
+	p.UseDefaultFilter = &useDefaultFilter
 	p.Limit.WindowMS *= 1000
 	p.Limit.Action = "DELETE"
 	rows, err := q.Query(ctx, "SELECT capability_code,enabled FROM platform.group_capabilities WHERE bot_id=$1 AND chat_id=$2 ORDER BY capability_code", sc.BotID, sc.ChatID)
@@ -206,11 +209,24 @@ func loadPolicy(ctx context.Context, q queryer, sc model.Scope) (model.Policy, e
 	}
 	for rows.Next() {
 		var f model.Filter
-		if err = rows.Scan(&f.ID, &f.Term, &f.Normalized, &f.MatchMode, &f.Action, &f.Enabled); err != nil {
+		var dbAction string
+		if err = rows.Scan(&f.ID, &f.Term, &f.Normalized, &f.MatchMode, &dbAction, &f.Enabled); err != nil {
 			rows.Close()
 			return p, err
 		}
+		if dbAction == "DENY" {
+			f.Action = "DELETE"
+		} else {
+			f.Action = dbAction
+		}
 		p.Filters = append(p.Filters, f)
+		if f.Enabled {
+			if dbAction == "ALLOW" {
+				p.CustomAllow = append(p.CustomAllow, f.Normalized)
+			} else {
+				p.CustomDeny = append(p.CustomDeny, f.Normalized)
+			}
+		}
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
@@ -326,7 +342,7 @@ func (t *Tx) persistPolicy(ctx context.Context, p model.Policy, actor int64) err
 	if p.MinChars < 0 || p.MaxChars < 0 || p.MaxChars > 0 && p.MinChars > p.MaxChars || p.Flood.Count <= 0 || p.Flood.WindowMS <= 0 || p.Limit.Count <= 0 || p.Limit.WindowMS <= 0 {
 		return errors.New("invalid policy boundaries")
 	}
-	_, err := t.conn.Exec(ctx, `UPDATE moderation.group_policies SET strict_enabled=$3,strict_mode=$4,strict_duration_seconds=$5,flood_enabled=$6,flood_count=$7,flood_window_ms=$8,flood_action=$9,message_limit_enabled=$10,message_limit_count=$11,message_limit_window_seconds=$12,min_chars=$13,max_chars=$14,updated_by=$15,updated_at=now() WHERE bot_id=$1 AND chat_id=$2`, p.BotID, p.ChatID, p.StrictEnabled, p.StrictAction, p.StrictDurationSeconds, p.Flood.Enabled, p.Flood.Count, p.Flood.WindowMS, p.Flood.Action, p.Limit.Enabled, p.Limit.Count, (p.Limit.WindowMS+999)/1000, p.MinChars, p.MaxChars, actor)
+	_, err := t.conn.Exec(ctx, `UPDATE moderation.group_policies SET strict_enabled=$3,strict_mode=$4,strict_duration_seconds=$5,flood_enabled=$6,flood_count=$7,flood_window_ms=$8,flood_action=$9,message_limit_enabled=$10,message_limit_count=$11,message_limit_window_seconds=$12,min_chars=$13,max_chars=$14,use_default_filter=$15,updated_by=$16,updated_at=now() WHERE bot_id=$1 AND chat_id=$2`, p.BotID, p.ChatID, p.StrictEnabled, p.StrictAction, p.StrictDurationSeconds, p.Flood.Enabled, p.Flood.Count, p.Flood.WindowMS, p.Flood.Action, p.Limit.Enabled, p.Limit.Count, (p.Limit.WindowMS+999)/1000, p.MinChars, p.MaxChars, p.DefaultFilterEnabled(), actor)
 	if err != nil {
 		return err
 	}
@@ -379,7 +395,7 @@ func (t *Tx) persistPolicy(ctx context.Context, p model.Policy, actor int64) err
 		if f.MatchMode == "" {
 			f.MatchMode = "SUBSTRING"
 		}
-		if _, err = t.conn.Exec(ctx, `INSERT INTO moderation.filter_terms(bot_id,chat_id,original_term,normalized_term,match_mode,action,enabled,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(bot_id,chat_id,normalized_term,match_mode) DO UPDATE SET original_term=EXCLUDED.original_term,action=EXCLUDED.action,enabled=EXCLUDED.enabled,updated_at=now()`, p.BotID, p.ChatID, f.Term, f.Normalized, f.MatchMode, f.Action, f.Enabled, actor); err != nil {
+		if _, err = t.conn.Exec(ctx, `INSERT INTO moderation.filter_terms(bot_id,chat_id,original_term,normalized_term,match_mode,action,enabled,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(bot_id,chat_id,normalized_term) DO UPDATE SET original_term=EXCLUDED.original_term,match_mode=EXCLUDED.match_mode,action=EXCLUDED.action,enabled=EXCLUDED.enabled,updated_at=now()`, p.BotID, p.ChatID, f.Term, f.Normalized, f.MatchMode, f.Action, f.Enabled, actor); err != nil {
 			return err
 		}
 	}
@@ -496,4 +512,134 @@ func (t *Tx) Audit(ctx context.Context, sc model.Scope, actor int64, code, outco
 	}
 	_, err := t.conn.Exec(ctx, "INSERT INTO audit.audit_events(bot_id,chat_id,actor_user_id,actor_type,action_code,target_type,outcome,metadata) VALUES($1,$2,$3,'USER',$4,'GROUP',$5,$6)", sc.BotID, sc.ChatID, nullableID(actor), sanitizedCode(code), sanitizedCode(outcome), b)
 	return err
+}
+
+func validFilterOverrideAction(action string) (string, error) {
+	a := strings.ToUpper(strings.TrimSpace(action))
+	switch a {
+	case "DENY", "ALLOW", "DELETE", "WARN", "BAN", "MUTE":
+		return a, nil
+	default:
+		return "", errors.New("invalid filter override action")
+	}
+}
+
+// UpsertGroupFilterWord inserts or updates a per-group filter override row in
+// moderation.filter_terms (unique per (bot_id, chat_id, normalized_term)) and
+// publishes a new policy revision to runtime.policy_outbox.
+func (s *Store) UpsertGroupFilterWord(ctx context.Context, sc model.Scope, rawWord, normWord, action string) error {
+	if s == nil {
+		return errors.New("PostgreSQL pool not initialized")
+	}
+	if err := s.validScope(sc); err != nil {
+		return err
+	}
+	raw := strings.TrimSpace(rawWord)
+	norm := model.NormalizeText(strings.TrimSpace(normWord))
+	if raw == "" || norm == "" || !utf8.ValidString(raw) || !utf8.ValidString(norm) || utf8.RuneCountInString(raw) > 256 || utf8.RuneCountInString(norm) > 256 {
+		return errors.New("invalid filter word")
+	}
+	act, err := validFilterOverrideAction(action)
+	if err != nil {
+		return err
+	}
+	if s.Pool == nil {
+		return errors.New("PostgreSQL pool not initialized")
+	}
+	return s.InTx(ctx, func(t *Tx) error {
+		var revision int64
+		if err := t.conn.QueryRow(ctx, "SELECT current_revision FROM runtime.group_policy_heads WHERE bot_id=$1 AND chat_id=$2 FOR UPDATE", sc.BotID, sc.ChatID).Scan(&revision); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if _, err := t.conn.Exec(ctx, `INSERT INTO moderation.filter_terms(bot_id,chat_id,original_term,normalized_term,match_mode,action,enabled) VALUES($1,$2,$3,$4,'SUBSTRING',$5,true) ON CONFLICT(bot_id,chat_id,normalized_term) DO UPDATE SET original_term=EXCLUDED.original_term,action=EXCLUDED.action,enabled=true,updated_at=now()`, sc.BotID, sc.ChatID, raw, norm, act); err != nil {
+			return err
+		}
+		if _, err := t.conn.Exec(ctx, "UPDATE runtime.group_policy_heads SET current_revision=current_revision+1,updated_at=now() WHERE bot_id=$1 AND chat_id=$2", sc.BotID, sc.ChatID); err != nil {
+			return err
+		}
+		updated, err := loadPolicy(ctx, t.conn, sc)
+		if err != nil {
+			return err
+		}
+		return t.writeRevision(ctx, updated, 0, "FILTER_WORD_UPSERTED")
+	})
+}
+
+// DeleteGroupFilterWord removes a per-group filter override row from
+// moderation.filter_terms and publishes a new policy revision if a row was deleted.
+func (s *Store) DeleteGroupFilterWord(ctx context.Context, sc model.Scope, normWord string) error {
+	if s == nil {
+		return errors.New("PostgreSQL pool not initialized")
+	}
+	if err := s.validScope(sc); err != nil {
+		return err
+	}
+	norm := model.NormalizeText(strings.TrimSpace(normWord))
+	if norm == "" || !utf8.ValidString(norm) || utf8.RuneCountInString(norm) > 256 {
+		return errors.New("invalid filter word")
+	}
+	if s.Pool == nil {
+		return errors.New("PostgreSQL pool not initialized")
+	}
+	return s.InTx(ctx, func(t *Tx) error {
+		var revision int64
+		if err := t.conn.QueryRow(ctx, "SELECT current_revision FROM runtime.group_policy_heads WHERE bot_id=$1 AND chat_id=$2 FOR UPDATE", sc.BotID, sc.ChatID).Scan(&revision); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		tag, err := t.conn.Exec(ctx, "DELETE FROM moderation.filter_terms WHERE bot_id=$1 AND chat_id=$2 AND normalized_term=$3", sc.BotID, sc.ChatID, norm)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return nil
+		}
+		if _, err := t.conn.Exec(ctx, "UPDATE runtime.group_policy_heads SET current_revision=current_revision+1,updated_at=now() WHERE bot_id=$1 AND chat_id=$2", sc.BotID, sc.ChatID); err != nil {
+			return err
+		}
+		updated, err := loadPolicy(ctx, t.conn, sc)
+		if err != nil {
+			return err
+		}
+		return t.writeRevision(ctx, updated, 0, "FILTER_WORD_DELETED")
+	})
+}
+
+// SetUseDefaultFilter toggles moderation.group_policies.use_default_filter for
+// a group and publishes a new policy revision to runtime.policy_outbox.
+func (s *Store) SetUseDefaultFilter(ctx context.Context, sc model.Scope, enabled bool) error {
+	if s == nil {
+		return errors.New("PostgreSQL pool not initialized")
+	}
+	if err := s.validScope(sc); err != nil {
+		return err
+	}
+	if s.Pool == nil {
+		return errors.New("PostgreSQL pool not initialized")
+	}
+	return s.InTx(ctx, func(t *Tx) error {
+		var revision int64
+		if err := t.conn.QueryRow(ctx, "SELECT current_revision FROM runtime.group_policy_heads WHERE bot_id=$1 AND chat_id=$2 FOR UPDATE", sc.BotID, sc.ChatID).Scan(&revision); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if _, err := t.conn.Exec(ctx, "UPDATE moderation.group_policies SET use_default_filter=$3,updated_at=now() WHERE bot_id=$1 AND chat_id=$2", sc.BotID, sc.ChatID, enabled); err != nil {
+			return err
+		}
+		if _, err := t.conn.Exec(ctx, "UPDATE runtime.group_policy_heads SET current_revision=current_revision+1,updated_at=now() WHERE bot_id=$1 AND chat_id=$2", sc.BotID, sc.ChatID); err != nil {
+			return err
+		}
+		updated, err := loadPolicy(ctx, t.conn, sc)
+		if err != nil {
+			return err
+		}
+		return t.writeRevision(ctx, updated, 0, "DEFAULT_FILTER_TOGGLED")
+	})
 }
