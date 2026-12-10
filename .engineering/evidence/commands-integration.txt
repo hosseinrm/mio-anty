@@ -1,19 +1,24 @@
+# Integration Verification — 2026-12-10T07:57:24Z
+# Command: go test -p 1 -count=1 -race -v ./internal/commands ./internal/app ./internal/redisstate
+# Disposable database: tgm_evidence_20261210075708_3041969 (dropped after run)
+# Exit: 0
+
 === RUN   TestCommandsPostgresPolicyModerationUtilities
---- PASS: TestCommandsPostgresPolicyModerationUtilities (0.41s)
+--- PASS: TestCommandsPostgresPolicyModerationUtilities (1.45s)
 === RUN   TestCommandsRedisUPanelCASAndFreshAuthorization
---- PASS: TestCommandsRedisUPanelCASAndFreshAuthorization (0.10s)
+--- PASS: TestCommandsRedisUPanelCASAndFreshAuthorization (0.26s)
 === RUN   TestCommandsRedisAnswerWorkflowAndIsolation
---- PASS: TestCommandsRedisAnswerWorkflowAndIsolation (0.12s)
+--- PASS: TestCommandsRedisAnswerWorkflowAndIsolation (0.19s)
 === RUN   TestCommandsStickerPackDurabilityAndOwnership
---- PASS: TestCommandsStickerPackDurabilityAndOwnership (0.19s)
+--- PASS: TestCommandsStickerPackDurabilityAndOwnership (0.39s)
 === RUN   TestCommandsPermissionDenialsAndASLErasure
---- PASS: TestCommandsPermissionDenialsAndASLErasure (0.13s)
+--- PASS: TestCommandsPermissionDenialsAndASLErasure (0.21s)
 === RUN   TestCommandsUPanelReservedUpdateRecoversBeforeCommit
---- PASS: TestCommandsUPanelReservedUpdateRecoversBeforeCommit (0.11s)
+--- PASS: TestCommandsUPanelReservedUpdateRecoversBeforeCommit (0.26s)
 === RUN   TestParserCatalogAndDurations
 --- PASS: TestParserCatalogAndDurations (0.00s)
 === RUN   TestRoleAndPermissionBoundaries
---- PASS: TestRoleAndPermissionBoundaries (0.00s)
+--- PASS: TestRoleAndPermissionBoundaries (0.01s)
 === RUN   TestFilterNormalizationAndMutation
 --- PASS: TestFilterNormalizationAndMutation (0.00s)
 === RUN   TestCallbackVersionsAndTelegramSize
@@ -30,5 +35,116 @@
 --- PASS: TestDenialObservabilityOmitsMessageAndIdentityDetails (0.00s)
 === RUN   TestTelegramTextChunksRespectUTF16Limit
 --- PASS: TestTelegramTextChunksRespectUTF16Limit (0.00s)
+=== RUN   TestGroupLockParameters
+--- PASS: TestGroupLockParameters (0.00s)
+=== RUN   TestParserUndocumentedCommandsAndDurationBounds
+--- PASS: TestParserUndocumentedCommandsAndDurationBounds (0.00s)
+=== RUN   TestExpiredTemporaryRolesOverlaysAndUPanel
+--- PASS: TestExpiredTemporaryRolesOverlaysAndUPanel (0.01s)
+=== RUN   TestEngineNilDependenciesAndEdgeSafeguards
+--- PASS: TestEngineNilDependenciesAndEdgeSafeguards (0.00s)
+=== RUN   TestPolicyHelpersFiltersLinksAndDeletableWindow
+--- PASS: TestPolicyHelpersFiltersLinksAndDeletableWindow (0.00s)
+=== RUN   TestExemptTransitionCleanupAndPrivateSessionPriority
+--- PASS: TestExemptTransitionCleanupAndPrivateSessionPriority (0.00s)
 PASS
-ok  	groupmanager/internal/commands	2.101s
+ok  	groupmanager/internal/commands	3.877s
+=== RUN   TestClassifyActionOutcome
+--- PASS: TestClassifyActionOutcome (0.00s)
+=== RUN   TestActionExecutorBotAPIOperationsAndMetadataStripping
+--- PASS: TestActionExecutorBotAPIOperationsAndMetadataStripping (0.02s)
+=== RUN   TestActionExecutorCapabilityVsMissingSnapshot
+--- PASS: TestActionExecutorCapabilityVsMissingSnapshot (0.00s)
+=== RUN   TestActionExecutorRateLimitAndUnknownQuarantine
+--- PASS: TestActionExecutorRateLimitAndUnknownQuarantine (0.04s)
+=== RUN   TestActionExecutorAbandonedLeaseFencingAndGracefulDrain
+--- PASS: TestActionExecutorAbandonedLeaseFencingAndGracefulDrain (0.03s)
+=== RUN   TestActionExecutorMalformedPayloadAndNilTelegram
+--- PASS: TestActionExecutorMalformedPayloadAndNilTelegram (0.00s)
+=== RUN   TestWebhookDurabilityAndAuth
+--- PASS: TestWebhookDurabilityAndAuth (0.05s)
+=== RUN   TestWebhookPayloadMinimizationAndBackpressure
+--- PASS: TestWebhookPayloadMinimizationAndBackpressure (0.00s)
+=== RUN   TestWebhookFailClosedAndMediaType
+--- PASS: TestWebhookFailClosedAndMediaType (0.00s)
+=== RUN   TestHealthEndpointsAndNilSafety
+--- PASS: TestHealthEndpointsAndNilSafety (0.00s)
+=== RUN   TestMiddlewarePanicRecoveryRedacted
+--- PASS: TestMiddlewarePanicRecoveryRedacted (0.00s)
+=== RUN   TestHTTPTraceparentSecurityHeadersAndRouteTemplate
+--- PASS: TestHTTPTraceparentSecurityHeadersAndRouteTemplate (0.01s)
+=== RUN   TestRuntimeWebhookToConfirmedActionIntegration
+--- PASS: TestRuntimeWebhookToConfirmedActionIntegration (0.37s)
+=== RUN   TestRuntimeLostPublicationColdRestartAndCounterFailure
+{"timestamp":"2026-12-10T07:57:18.093814654Z","level":"WARN","message":"redis.client.notice","service.name":"telegram-group-manager","service.version":"v1","event.name":"redis.client.notice","error.code":"client_connection_notice"}
+--- PASS: TestRuntimeLostPublicationColdRestartAndCounterFailure (0.85s)
+=== RUN   TestRuntimeMissingRegisteredSnapshotAndLeaseRecovery
+--- PASS: TestRuntimeMissingRegisteredSnapshotAndLeaseRecovery (0.24s)
+=== RUN   TestRuntimeTemporaryMediaSchedulerRecovery
+--- PASS: TestRuntimeTemporaryMediaSchedulerRecovery (0.24s)
+=== RUN   TestRuntimeActionTenantPayloadBoundary
+--- PASS: TestRuntimeActionTenantPayloadBoundary (0.15s)
+=== RUN   TestRuntimeChecksApplyBeforeRecognizedCommands
+--- PASS: TestRuntimeChecksApplyBeforeRecognizedCommands (0.25s)
+=== RUN   TestBackoffAndJitterBounds
+--- PASS: TestBackoffAndJitterBounds (0.00s)
+=== RUN   TestClassifyInboxError
+=== RUN   TestClassifyInboxError/lease_lost
+=== RUN   TestClassifyInboxError/permanent_immediately
+=== RUN   TestClassifyInboxError/policy_unavailable
+=== RUN   TestClassifyInboxError/dependency_unavailable
+=== RUN   TestClassifyInboxError/timeout
+=== RUN   TestClassifyInboxError/generic_retryable
+=== RUN   TestClassifyInboxError/retry_exhausted
+--- PASS: TestClassifyInboxError (0.00s)
+    --- PASS: TestClassifyInboxError/lease_lost (0.00s)
+    --- PASS: TestClassifyInboxError/permanent_immediately (0.00s)
+    --- PASS: TestClassifyInboxError/policy_unavailable (0.00s)
+    --- PASS: TestClassifyInboxError/dependency_unavailable (0.00s)
+    --- PASS: TestClassifyInboxError/timeout (0.00s)
+    --- PASS: TestClassifyInboxError/generic_retryable (0.00s)
+    --- PASS: TestClassifyInboxError/retry_exhausted (0.00s)
+=== RUN   TestRuntimeEffectiveDefaultsAndNilSafety
+--- PASS: TestRuntimeEffectiveDefaultsAndNilSafety (0.00s)
+=== RUN   TestRuntimePerGroupOrderingAndCrossGroupParallelism
+--- PASS: TestRuntimePerGroupOrderingAndCrossGroupParallelism (0.02s)
+=== RUN   TestRuntimePermanentVsTransientFailureAndExhaustion
+--- PASS: TestRuntimePermanentVsTransientFailureAndExhaustion (0.01s)
+=== RUN   TestRuntimeAbandonedLeaseRecoveryAndFencing
+--- PASS: TestRuntimeAbandonedLeaseRecoveryAndFencing (0.04s)
+=== RUN   TestRuntimeGracefulShutdownDrainsInFlight
+--- PASS: TestRuntimeGracefulShutdownDrainsInFlight (0.03s)
+=== RUN   TestDecisionActionsMembershipAndCapabilities
+--- PASS: TestDecisionActionsMembershipAndCapabilities (0.00s)
+=== RUN   TestClassifyJobError
+--- PASS: TestClassifyJobError (0.00s)
+=== RUN   TestSchedulerOccurrenceDeduplicationAndRestartRecovery
+--- PASS: TestSchedulerOccurrenceDeduplicationAndRestartRecovery (0.01s)
+=== RUN   TestSchedulerRetryBackoffNotDueAndPermanentFailure
+--- PASS: TestSchedulerRetryBackoffNotDueAndPermanentFailure (0.00s)
+=== RUN   TestSchedulerPolicyRefreshOnExpiryAndPanicContainment
+--- PASS: TestSchedulerPolicyRefreshOnExpiryAndPanicContainment (0.00s)
+=== RUN   TestSchedulerGracefulDrainAndLeaseFencing
+--- PASS: TestSchedulerGracefulDrainAndLeaseFencing (0.03s)
+PASS
+ok  	groupmanager/internal/app	3.448s
+=== RUN   TestLibraryLoggingCannotLeak
+--- PASS: TestLibraryLoggingCannotLeak (0.00s)
+=== RUN   TestConfigureLoggingAfterEnsureUpdatesTargetAndMetrics
+--- PASS: TestConfigureLoggingAfterEnsureUpdatesTargetAndMetrics (0.00s)
+=== RUN   TestRealAtomicCounters
+--- PASS: TestRealAtomicCounters (1.12s)
+=== RUN   TestRealPublicationAndSessions
+--- PASS: TestRealPublicationAndSessions (0.01s)
+=== RUN   TestUnavailableCountersExplicit
+--- PASS: TestUnavailableCountersExplicit (0.05s)
+=== RUN   TestRealMessageLimitUsesFixedWindow
+--- PASS: TestRealMessageLimitUsesFixedWindow (0.86s)
+=== RUN   TestKeyFormattingAndNotificationParsing
+--- PASS: TestKeyFormattingAndNotificationParsing (0.00s)
+=== RUN   TestRedisClientNilAndValidationGuards
+--- PASS: TestRedisClientNilAndValidationGuards (0.01s)
+=== RUN   TestLuaScriptsContractSanity
+--- PASS: TestLuaScriptsContractSanity (0.00s)
+PASS
+ok  	groupmanager/internal/redisstate	3.098s

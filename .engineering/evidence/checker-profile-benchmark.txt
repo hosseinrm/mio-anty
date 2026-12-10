@@ -1,7 +1,27 @@
+# Checker hot-path benchmarks — 2026-12-10T07:58:17Z
+# Command: go test -bench=. -benchmem -run=^$ ./internal/checker/...
+# Exit: 0
+
 goos: linux
 goarch: amd64
 pkg: groupmanager/internal/checker
 cpu: 11th Gen Intel(R) Core(TM) i7-11370H @ 3.30GHz
-BenchmarkFullEvaluation-8   	  461306	      5233 ns/op	      64 B/op	       1 allocs/op
+BenchmarkNormalization-8               	  844363	      1332 ns/op	       0 B/op	       0 allocs/op
+BenchmarkTextNormalization-8           	  610556	      4071 ns/op	    1576 B/op	       8 allocs/op
+BenchmarkSnapshotLookup-8              	44248327	        25.69 ns/op	       0 B/op	       0 allocs/op
+BenchmarkPermissionEvaluation-8        	24066172	        48.84 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFilterMatchers/AC-10-8        	  324174	      4626 ns/op	     264 B/op	       2 allocs/op
+BenchmarkFilterMatchers/Contains-10-8  	  195200	      5846 ns/op	     264 B/op	       2 allocs/op
+BenchmarkFilterMatchers/AC-100-8       	  210216	      5478 ns/op	     264 B/op	       2 allocs/op
+BenchmarkFilterMatchers/Contains-100-8 	  230443	      5837 ns/op	     264 B/op	       2 allocs/op
+BenchmarkFilterMatchers/AC-1000-8      	  167496	      7615 ns/op	     264 B/op	       2 allocs/op
+BenchmarkFilterMatchers/Contains-1000-8         	   65371	     16924 ns/op	     264 B/op	       2 allocs/op
+BenchmarkCheckerExecution-8                     	 1396479	       909.6 ns/op	      96 B/op	       2 allocs/op
+BenchmarkDecisionEngine-8                       	 2748680	       447.5 ns/op	     144 B/op	       1 allocs/op
+BenchmarkFullEvaluation-8                       	  213310	      5489 ns/op	      64 B/op	       1 allocs/op
+BenchmarkConcurrentEvaluation-8                 	 4812746	       238.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSnapshotReplacement-8                  	    3772	    718157 ns/op	  101852 B/op	     497 allocs/op
+BenchmarkFullEvaluationVIPBypass-8              	 3068367	       376.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFilterTrie1000WithMatches-8            	  932899	      2853 ns/op	    1248 B/op	       3 allocs/op
 PASS
-ok  	groupmanager/internal/checker	2.421s
+ok  	groupmanager/internal/checker	25.064s

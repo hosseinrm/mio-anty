@@ -327,3 +327,82 @@ func TestPostgresBackpressureAndActionTenant(t *testing.T) {
 		t.Fatal("private action should have null tenant", err)
 	}
 }
+
+func TestPostgresExemptRolePersistenceAndPromotion(t *testing.T) {
+	s, sc := testStore(t)
+	ctx := context.Background()
+	owner := sc.BotID + 1
+	member := owner + 1
+	expires := time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond)
+
+	if _, err := s.ChangePolicy(ctx, sc, owner, "exempt-grant", func(p *model.Policy) error {
+		if p.Members == nil {
+			p.Members = map[int64]model.Member{}
+		}
+		p.Members[member] = model.Member{
+			Role: "EXEMPT",
+			Exemptions: map[string]bool{
+				"FORCE_ADD":     true,
+				"FORCE_JOIN":    true,
+				"MESSAGE_LIMIT": true,
+			},
+			ExemptionExpires: map[string]time.Time{
+				"MESSAGE_LIMIT": expires,
+			},
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("persist EXEMPT member: %v", err)
+	}
+
+	loaded, err := s.LoadPolicy(ctx, sc)
+	if err != nil {
+		t.Fatalf("reload policy after EXEMPT grant: %v", err)
+	}
+	m := loaded.Members[member]
+	if m.Role != "EXEMPT" {
+		t.Fatalf("reloaded role = %q, want EXEMPT", m.Role)
+	}
+	for _, feature := range []string{"FORCE_ADD", "FORCE_JOIN", "MESSAGE_LIMIT"} {
+		if !m.Exemptions[feature] {
+			t.Fatalf("reloaded EXEMPT member missing exemption %q: %+v", feature, m.Exemptions)
+		}
+	}
+	if !m.ExemptionExpires["MESSAGE_LIMIT"].Equal(expires) {
+		t.Fatalf("reloaded MESSAGE_LIMIT expiry = %v, want %v", m.ExemptionExpires["MESSAGE_LIMIT"], expires)
+	}
+	var roleCode string
+	if err = s.Pool.QueryRow(ctx, "SELECT role_code FROM identity.group_role_assignments WHERE bot_id=$1 AND chat_id=$2 AND user_id=$3 AND revoked_at IS NULL", sc.BotID, sc.ChatID, member).Scan(&roleCode); err != nil || roleCode != "EXEMPT" {
+		t.Fatalf("relational role_code = %q (err=%v), want EXEMPT", roleCode, err)
+	}
+
+	if _, err := s.ChangePolicy(ctx, sc, owner, "exempt-promote-vip", func(p *model.Policy) error {
+		cur := p.Members[member]
+		cur.Role = "VIP"
+		cur.Exemptions = nil
+		cur.ExemptionExpires = nil
+		p.Members[member] = cur
+		return nil
+	}); err != nil {
+		t.Fatalf("promote EXEMPT member to VIP: %v", err)
+	}
+
+	promoted, err := s.LoadPolicy(ctx, sc)
+	if err != nil {
+		t.Fatalf("reload policy after VIP promotion: %v", err)
+	}
+	pm := promoted.Members[member]
+	if pm.Role != "VIP" {
+		t.Fatalf("promoted role = %q, want VIP", pm.Role)
+	}
+	if len(pm.Exemptions) != 0 || len(pm.ExemptionExpires) != 0 {
+		t.Fatalf("promoted VIP retained stale exemptions: %+v", pm)
+	}
+	var activeExemptions int
+	if err = s.Pool.QueryRow(ctx, "SELECT count(*) FROM identity.user_exemptions WHERE bot_id=$1 AND chat_id=$2 AND user_id=$3 AND revoked_at IS NULL", sc.BotID, sc.ChatID, member).Scan(&activeExemptions); err != nil || activeExemptions != 0 {
+		t.Fatalf("active relational exemptions after promotion = %d (err=%v), want 0", activeExemptions, err)
+	}
+	if err = s.Pool.QueryRow(ctx, "SELECT role_code FROM identity.group_role_assignments WHERE bot_id=$1 AND chat_id=$2 AND user_id=$3 AND revoked_at IS NULL", sc.BotID, sc.ChatID, member).Scan(&roleCode); err != nil || roleCode != "VIP" {
+		t.Fatalf("relational role_code after promotion = %q (err=%v), want VIP", roleCode, err)
+	}
+}

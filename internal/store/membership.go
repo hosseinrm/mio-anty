@@ -10,6 +10,15 @@ import (
 )
 
 func (t *Tx) MembershipEvent(ctx context.Context, sc model.Scope, u model.User, event string, actor, updateID int64) error {
+	if !sc.Valid() || sc.ChatID >= 0 || u.ID <= 0 {
+		return errors.New("invalid membership event scope")
+	}
+	if t == nil {
+		return errors.New("transaction not initialized")
+	}
+	if t.botID > 0 && sc.BotID != t.botID {
+		return errors.New("membership event bot mismatch")
+	}
 	status := "MEMBER"
 	switch event {
 	case "JOINED", "PROMOTED", "DEMOTED", "RESTRICTED", "UNRESTRICTED":
@@ -23,6 +32,9 @@ func (t *Tx) MembershipEvent(ctx context.Context, sc model.Scope, u model.User, 
 	}
 	if event == "RESTRICTED" {
 		status = "RESTRICTED"
+	}
+	if t.conn == nil {
+		return errors.New("transaction connection not initialized")
 	}
 	if err := t.ObserveMember(ctx, sc, u, status, "UNKNOWN", updateID); err != nil {
 		return err
@@ -69,16 +81,34 @@ func (t *Tx) MembershipEvent(ctx context.Context, sc model.Scope, u model.User, 
 	return err
 }
 func (s *Store) ForceAddProgress(ctx context.Context, sc model.Scope, user int64) (int64, error) {
+	if s == nil || s.Pool == nil {
+		return 0, errors.New("PostgreSQL pool not initialized")
+	}
+	if err := s.validScope(sc); err != nil || user <= 0 {
+		return 0, errors.New("invalid ForceAdd progress scope")
+	}
 	var count int64
 	err := s.Pool.QueryRow(ctx, "SELECT coalesce((SELECT added_count FROM engagement.force_add_progress WHERE bot_id=$1 AND chat_id=$2 AND user_id=$3),0)", sc.BotID, sc.ChatID, user).Scan(&count)
 	return count, err
 }
 func (s *Store) JoinedAt(ctx context.Context, sc model.Scope, user int64) (*time.Time, error) {
+	if s == nil || s.Pool == nil {
+		return nil, errors.New("PostgreSQL pool not initialized")
+	}
+	if err := s.validScope(sc); err != nil || user <= 0 {
+		return nil, errors.New("invalid membership scope")
+	}
 	var at *time.Time
 	err := s.Pool.QueryRow(ctx, "SELECT joined_at FROM identity.group_memberships WHERE bot_id=$1 AND chat_id=$2 AND user_id=$3", sc.BotID, sc.ChatID, user).Scan(&at)
 	return at, err
 }
 func (s *Store) KnownMessageIDs(ctx context.Context, sc model.Scope, limit int) ([]int64, error) {
+	if s == nil || s.Pool == nil {
+		return nil, errors.New("PostgreSQL pool not initialized")
+	}
+	if err := s.validScope(sc); err != nil {
+		return nil, err
+	}
 	if limit < 1 || limit > 1000 {
 		return nil, errors.New("invalid bounded message count")
 	}
@@ -98,6 +128,9 @@ func (s *Store) KnownMessageIDs(ctx context.Context, sc model.Scope, limit int) 
 	return out, rows.Err()
 }
 func (s *Store) CheckRuntime(ctx context.Context) error {
+	if s == nil || s.Pool == nil {
+		return errors.New("PostgreSQL pool not initialized")
+	}
 	var super, owns bool
 	if err := s.Pool.QueryRow(ctx, "SELECT r.rolsuper,d.datdba=r.oid FROM pg_roles r JOIN pg_database d ON d.datname=current_database() WHERE r.rolname=current_user").Scan(&super, &owns); err != nil {
 		return err

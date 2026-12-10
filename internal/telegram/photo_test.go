@@ -80,4 +80,40 @@ func TestSetPhotoRejectsUntrustedFilePath(t *testing.T) {
 			}
 		})
 	}
+	if validFilePath("photos/bad\x00.png") {
+		t.Fatal("null-byte file path accepted")
+	}
+}
+
+func TestSetPhotoRejectsNonImageAndRespectsDownloadRateLimit(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/getFile"):
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"file_path":"photos/notimage.txt","file_size":16}}`))
+		case strings.HasSuffix(r.URL.Path, "/photos/notimage.txt"):
+			_, _ = w.Write([]byte("plain text not an image"))
+		}
+	}))
+	defer s.Close()
+	c := New("1:CANARY", s.URL)
+	defer c.Close()
+	if v := c.Call(context.Background(), "setChatPhoto", map[string]any{"chat_id": -123, "photo_file_id": "file1"}); v.Status != "PERMANENT" || v.ErrorCode != "photo_format_invalid" {
+		t.Fatalf("expected permanent photo_format_invalid, got %+v", v)
+	}
+
+	s429 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/getFile"):
+			_, _ = w.Write([]byte(`{"ok":true,"result":{"file_path":"photos/rate.png","file_size":16}}`))
+		case strings.HasSuffix(r.URL.Path, "/photos/rate.png"):
+			w.Header().Set("Retry-After", "5")
+			w.WriteHeader(429)
+		}
+	}))
+	defer s429.Close()
+	c2 := New("1:CANARY", s429.URL)
+	defer c2.Close()
+	if v := c2.Call(context.Background(), "setChatPhoto", map[string]any{"chat_id": -123, "photo_file_id": "file2"}); v.Status != "RETRY" || v.TelegramCode != 429 || int(v.RetryAfter.Seconds()) != 5 {
+		t.Fatalf("expected 429 retry with 5s RetryAfter, got %+v", v)
+	}
 }

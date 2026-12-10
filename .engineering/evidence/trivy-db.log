@@ -1,4 +1,2 @@
-2026-12-09T14:03:35Z	INFO	[vulndb] Need to update DB
-2026-12-09T14:03:35Z	INFO	[vulndb] Downloading vulnerability DB...
-2026-12-09T14:03:35Z	INFO	[vulndb] Downloading artifact...	repo="ghcr.io/aquasecurity/trivy-db:2"
-2026-12-09T14:04:36Z	INFO	[vulndb] Artifact successfully downloaded	repo="ghcr.io/aquasecurity/trivy-db:2"
+Vulnerability DB refresh failed at 2026-12-10T08:30:57Z: OCI download timeout (mirror.gcr.io) then no space left on device (ghcr.io, 146.67 MiB compressed).
+No fresh vulnerability findings were produced; see .engineering/evidence/trivy-source.log.

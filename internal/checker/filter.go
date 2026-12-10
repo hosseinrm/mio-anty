@@ -1,22 +1,65 @@
 package checker
 
 import (
+	"cmp"
 	"groupmanager/internal/model"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
+
+const smallMatcherThreshold = 128
 
 // NormalizeText deliberately uses NFC, not compatibility or Arabic/Persian
 // letter folding. Case folding is Unicode-aware. Policy compilation and message
 // normalization share these exact semantics.
 func NormalizeText(s string) string { return model.NormalizeText(s) }
 
+type edge struct {
+	b    byte
+	next int32
+}
+
 type node struct {
-	next   map[byte]int
-	fail   int
+	edges  []edge
+	fail   int32
 	output []int
 }
+
+func (n *node) lookup(b byte) (int, bool) {
+	edges := n.edges
+	if len(edges) <= 8 {
+		for _, e := range edges {
+			if e.b == b {
+				return int(e.next), true
+			}
+			if e.b > b {
+				return 0, false
+			}
+		}
+		return 0, false
+	}
+	lo, hi := 0, len(edges)
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if edges[mid].b < b {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	if lo < len(edges) && edges[lo].b == b {
+		return int(edges[lo].next), true
+	}
+	return 0, false
+}
+
+func (n *node) insert(b byte, next int32) {
+	n.edges = append(n.edges, edge{b: b, next: next})
+	slices.SortFunc(n.edges, func(a, b edge) int { return cmp.Compare(a.b, b.b) })
+}
+
 type pattern struct {
 	filter model.Filter
 	term   string
@@ -27,50 +70,69 @@ type matcher struct {
 }
 
 func compileMatcher(filters []model.Filter) *matcher {
-	m := &matcher{nodes: []node{{next: map[byte]int{}}}}
+	m := &matcher{}
 	for _, f := range filters {
 		if !f.Enabled {
 			continue
 		}
 		term := NormalizeText(f.Term)
+		if term == "" {
+			continue
+		}
 		f.Normalized = term
-		idx := len(m.patterns)
 		m.patterns = append(m.patterns, pattern{filter: f, term: term})
+	}
+	// Measured baseline: a normalized substring scan is simpler and faster for
+	// <=128 patterns; skip trie allocation when the small matcher is used.
+	if len(m.patterns) <= smallMatcherThreshold {
+		return m
+	}
+	m.buildTrie()
+	return m
+}
+
+func (m *matcher) buildTrie() {
+	m.nodes = make([]node, 1, len(m.patterns)*2)
+	for idx, p := range m.patterns {
 		state := 0
-		for i := 0; i < len(term); i++ {
-			n, ok := m.nodes[state].next[term[i]]
+		for i := 0; i < len(p.term); i++ {
+			b := p.term[i]
+			next, ok := m.nodes[state].lookup(b)
 			if !ok {
-				n = len(m.nodes)
-				m.nodes = append(m.nodes, node{next: map[byte]int{}})
-				m.nodes[state].next[term[i]] = n
+				next = len(m.nodes)
+				m.nodes = append(m.nodes, node{})
+				m.nodes[state].insert(b, int32(next))
 			}
-			state = n
+			state = next
 		}
 		m.nodes[state].output = append(m.nodes[state].output, idx)
 	}
 	queue := make([]int, 0, len(m.nodes))
-	for _, n := range m.nodes[0].next {
-		queue = append(queue, n)
+	for _, e := range m.nodes[0].edges {
+		queue = append(queue, int(e.next))
 	}
 	for head := 0; head < len(queue); head++ {
 		s := queue[head]
-		for c, n := range m.nodes[s].next {
+		for _, e := range m.nodes[s].edges {
+			n := int(e.next)
 			queue = append(queue, n)
-			f := m.nodes[s].fail
+			f := int(m.nodes[s].fail)
 			for f != 0 {
-				if _, ok := m.nodes[f].next[c]; ok {
+				if _, ok := m.nodes[f].lookup(e.b); ok {
 					break
 				}
-				f = m.nodes[f].fail
+				f = int(m.nodes[f].fail)
 			}
-			if t, ok := m.nodes[f].next[c]; ok && t != n {
-				m.nodes[n].fail = t
+			if t, ok := m.nodes[f].lookup(e.b); ok && t != n {
+				m.nodes[n].fail = int32(t)
 			}
-			m.nodes[n].output = append(m.nodes[n].output, m.nodes[m.nodes[n].fail].output...)
+			if failOut := m.nodes[m.nodes[n].fail].output; len(failOut) > 0 {
+				m.nodes[n].output = append(m.nodes[n].output, failOut...)
+			}
 		}
 	}
-	return m
 }
+
 func wordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) || r == '_' }
 func boundary(s string, start, end int) bool {
 	if start > 0 {
@@ -87,29 +149,35 @@ func boundary(s string, start, end int) bool {
 	}
 	return true
 }
+
 func (m *matcher) match(text string) []model.Violation {
-	if len(m.patterns) == 0 || text == "" {
-		return nil
+	return m.matchInto(text, nil)
+}
+
+func (m *matcher) matchInto(text string, dst []model.Violation) []model.Violation {
+	if m == nil || len(m.patterns) == 0 || text == "" {
+		return dst
 	}
 	text = NormalizeText(text)
-	// Measured baseline: a normalized substring scan is simpler and faster for
-	// <=128 patterns; the trie amortizes better at larger group filter counts.
-	if len(m.patterns) <= 128 {
-		return m.matchSmall(text)
+	if len(m.patterns) <= smallMatcherThreshold || len(m.nodes) == 0 {
+		return m.matchSmallInto(text, dst)
 	}
-	var localSeen [128]bool
+	return m.matchTrieInto(text, dst)
+}
+
+func (m *matcher) matchTrieInto(text string, out []model.Violation) []model.Violation {
+	var localSeen [256]bool
 	var seen []bool
 	state := 0
-	var out []model.Violation
 	for i := 0; i < len(text); i++ {
 		c := text[i]
 		for state != 0 {
-			if _, ok := m.nodes[state].next[c]; ok {
+			if _, ok := m.nodes[state].lookup(c); ok {
 				break
 			}
-			state = m.nodes[state].fail
+			state = int(m.nodes[state].fail)
 		}
-		if n, ok := m.nodes[state].next[c]; ok {
+		if n, ok := m.nodes[state].lookup(c); ok {
 			state = n
 		}
 		for _, idx := range m.nodes[state].output {
@@ -135,8 +203,7 @@ func (m *matcher) match(text string) []model.Violation {
 	return out
 }
 
-func (m *matcher) matchSmall(text string) []model.Violation {
-	var out []model.Violation
+func (m *matcher) matchSmallInto(text string, out []model.Violation) []model.Violation {
 	for _, p := range m.patterns {
 		start := 0
 		for start <= len(text)-len(p.term) {

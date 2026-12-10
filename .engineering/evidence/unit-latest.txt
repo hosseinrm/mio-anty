@@ -1,18 +1,28 @@
-# groupmanager/internal/commands
-internal/commands/engine.go:220:12: e.moderationCommand undefined (type *Engine has no field or method moderationCommand)
-internal/commands/engine.go:222:12: e.clean undefined (type *Engine has no field or method clean)
-internal/commands/engine.go:224:12: e.stats undefined (type *Engine has no field or method stats)
-internal/commands/engine.go:241:12: e.telegramUtility undefined (type *Engine has no field or method telegramUtility)
-FAIL	groupmanager/cmd/tgm [build failed]
-ok  	groupmanager/internal/app	0.009s
-ok  	groupmanager/internal/checker	0.012s
-FAIL	groupmanager/internal/commands [build failed]
-ok  	groupmanager/internal/config	(cached)
-ok  	groupmanager/internal/engagement	0.003s
-ok  	groupmanager/internal/model	0.003s
-?   	groupmanager/internal/policy	[no test files]
-ok  	groupmanager/internal/redisstate	(cached)
-ok  	groupmanager/internal/store	(cached)
-ok  	groupmanager/internal/telegram	0.008s
-ok  	groupmanager/internal/telemetry	(cached)
-FAIL
+# Unit/Race Verification — 2026-12-10T07:46:19Z
+# Command: go test -race -count=1 -v ./...
+# Toolchain: go version go1.26.0 linux/amd64
+# Exit: 0 | PASS: 120 | FAIL: 0 | SKIP: 34 (environment-gated integration tests)
+# Re-run after go.mod tidy remediation (x/image direct dependency).
+
+ok  	groupmanager/internal/app	1.291s
+ok  	groupmanager/internal/checker	1.108s
+ok  	groupmanager/internal/commands	1.065s
+ok  	groupmanager/internal/config	1.020s
+ok  	groupmanager/internal/engagement	1.030s
+ok  	groupmanager/internal/model	1.026s
+ok  	groupmanager/internal/policy	1.084s
+ok  	groupmanager/internal/redisstate	1.081s
+ok  	groupmanager/internal/store	1.064s
+ok  	groupmanager/internal/telegram	1.222s
+ok  	groupmanager/internal/telemetry	1.100s
+
+## Audit Remediation Tests (unit scope)
+--- PASS: TestVIPStrictModeNoBypassAndExemptBehavior (0.00s)
+--- PASS: TestExemptTransitionCleanupAndPrivateSessionPriority (0.00s)
+--- PASS: TestWelcomeGroupLinkResolverAndNilServiceGuard (0.00s)
+--- SKIP: TestPostgresRestrictionSupersessionAndKickOrder (0.00s)
+--- SKIP: TestPostgresExemptRolePersistenceAndPromotion (0.00s)
+--- PASS: TestEmbeddedMigrationsOrderAndIntegrity (0.00s)
+--- PASS: TestRemediationNilGuardsRevocationAndCaptionEncryption (0.00s)
+
+# Note: TestPostgres* are intentionally gated on TEST_DATABASE_URL and are executed by scripts/integration.sh (Phase 2).

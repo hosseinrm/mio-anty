@@ -22,6 +22,17 @@ var heads = func() map[string]bool {
 	return m
 }()
 
+var durationMultipliers = map[string]time.Duration{
+	"m":       time.Minute,
+	"minutes": time.Minute,
+	"h":       time.Hour,
+	"hours":   time.Hour,
+	"d":       24 * time.Hour,
+	"days":    24 * time.Hour,
+	"w":       7 * 24 * time.Hour,
+	"weeks":   7 * 24 * time.Hour,
+}
+
 func Parse(text string) (Command, bool) {
 	f := strings.Fields(text)
 	if len(f) == 0 {
@@ -71,8 +82,7 @@ func Duration(args []string) (time.Duration, error) {
 	if e != nil || n < 1 {
 		return 0, errors.New("duration amount invalid")
 	}
-	multipliers := map[string]time.Duration{"m": time.Minute, "minutes": time.Minute, "h": time.Hour, "hours": time.Hour, "d": 24 * time.Hour, "days": 24 * time.Hour, "w": 7 * 24 * time.Hour, "weeks": 7 * 24 * time.Hour}
-	mul, ok := multipliers[unit]
+	mul, ok := durationMultipliers[unit]
 	if !ok || n > int64(366*24*time.Hour/mul) {
 		return 0, errors.New("duration unit or bound invalid")
 	}

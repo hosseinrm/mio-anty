@@ -1,30 +1,63 @@
+# Integration Verification — 2026-12-10T07:57:02Z
+# Command: go test -p 1 -count=1 -race -v ./internal/store
+# Disposable database: tgm_evidence_20261210075653_3040637 (dropped after run)
+# Exit: 0
+
 === RUN   TestPostgresActionTargetsConflictAndPrivateExpiry
---- PASS: TestPostgresActionTargetsConflictAndPrivateExpiry (0.10s)
+--- PASS: TestPostgresActionTargetsConflictAndPrivateExpiry (0.45s)
 === RUN   TestPostgresOwnedStickerPackConfirmedLifecycle
---- PASS: TestPostgresOwnedStickerPackConfirmedLifecycle (0.12s)
+--- PASS: TestPostgresOwnedStickerPackConfirmedLifecycle (0.34s)
 === RUN   TestPostgresUnknownStickerPackNeverReplayed
---- PASS: TestPostgresUnknownStickerPackNeverReplayed (0.14s)
+--- PASS: TestPostgresUnknownStickerPackNeverReplayed (0.25s)
 === RUN   TestPostgresExpiredLeasesAndJobIdentity
---- PASS: TestPostgresExpiredLeasesAndJobIdentity (0.10s)
+--- PASS: TestPostgresExpiredLeasesAndJobIdentity (0.23s)
 === RUN   TestPostgresRestrictionSupersessionAndKickOrder
---- PASS: TestPostgresRestrictionSupersessionAndKickOrder (0.12s)
+--- PASS: TestPostgresRestrictionSupersessionAndKickOrder (0.31s)
 === RUN   TestPostgresEncryptedLinksAndConfirmedActionResult
---- PASS: TestPostgresEncryptedLinksAndConfirmedActionResult (0.11s)
+--- PASS: TestPostgresEncryptedLinksAndConfirmedActionResult (0.30s)
 === RUN   TestPostgresSelfProfileDeletionAndRuntimeIntegrity
---- PASS: TestPostgresSelfProfileDeletionAndRuntimeIntegrity (0.09s)
+--- PASS: TestPostgresSelfProfileDeletionAndRuntimeIntegrity (0.22s)
 === RUN   TestPostgresInboxOriginRepliesAndAtomicGroupPermissions
---- PASS: TestPostgresInboxOriginRepliesAndAtomicGroupPermissions (0.16s)
+--- PASS: TestPostgresInboxOriginRepliesAndAtomicGroupPermissions (0.26s)
 === RUN   TestPostgresOverlayExpirySurvivesPolicyMutation
---- PASS: TestPostgresOverlayExpirySurvivesPolicyMutation (0.11s)
+--- PASS: TestPostgresOverlayExpirySurvivesPolicyMutation (0.22s)
+=== RUN   TestPostgresTenantIsolationAndAuditImmutability
+--- PASS: TestPostgresTenantIsolationAndAuditImmutability (0.17s)
 === RUN   TestPostgresPolicyTransactionsAndTenancy
---- PASS: TestPostgresPolicyTransactionsAndTenancy (0.10s)
+--- PASS: TestPostgresPolicyTransactionsAndTenancy (0.25s)
 === RUN   TestPostgresInboxOrderingFencingAndAtomicCompletion
---- PASS: TestPostgresInboxOrderingFencingAndAtomicCompletion (0.13s)
+--- PASS: TestPostgresInboxOrderingFencingAndAtomicCompletion (0.28s)
 === RUN   TestPostgresActionsAndJobs
---- PASS: TestPostgresActionsAndJobs (0.09s)
+--- PASS: TestPostgresActionsAndJobs (0.25s)
 === RUN   TestPostgresEngagementProjectionAndScheduledExpiry
---- PASS: TestPostgresEngagementProjectionAndScheduledExpiry (0.24s)
+--- PASS: TestPostgresEngagementProjectionAndScheduledExpiry (0.44s)
 === RUN   TestPostgresBackpressureAndActionTenant
---- PASS: TestPostgresBackpressureAndActionTenant (0.13s)
+--- PASS: TestPostgresBackpressureAndActionTenant (0.17s)
+=== RUN   TestPostgresExemptRolePersistenceAndPromotion
+--- PASS: TestPostgresExemptRolePersistenceAndPromotion (0.27s)
+=== RUN   TestEmbeddedMigrationsOrderAndIntegrity
+--- PASS: TestEmbeddedMigrationsOrderAndIntegrity (0.00s)
+=== RUN   TestInviteLinkEncryptionAndTenantAAD
+--- PASS: TestInviteLinkEncryptionAndTenantAAD (0.00s)
+=== RUN   TestValidGroupLink
+--- PASS: TestValidGroupLink (0.00s)
+=== RUN   TestActionIdentity
+--- PASS: TestActionIdentity (0.00s)
+=== RUN   TestStoreNilSafetyAndScopeGuards
+--- PASS: TestStoreNilSafetyAndScopeGuards (0.00s)
+=== RUN   TestAuthorizeModeration
+--- PASS: TestAuthorizeModeration (0.00s)
+=== RUN   TestStoreHelpers
+--- PASS: TestStoreHelpers (0.00s)
+=== RUN   TestInboxValidationAndUpdateType
+--- PASS: TestInboxValidationAndUpdateType (0.01s)
+=== RUN   TestActionStoreGuards
+--- PASS: TestActionStoreGuards (0.00s)
+=== RUN   TestScheduledJobExpiryAndGuards
+--- PASS: TestScheduledJobExpiryAndGuards (0.00s)
+=== RUN   TestObservabilityGuards
+--- PASS: TestObservabilityGuards (0.00s)
+=== RUN   TestRemediationNilGuardsRevocationAndCaptionEncryption
+--- PASS: TestRemediationNilGuardsRevocationAndCaptionEncryption (0.00s)
 PASS
-ok  	groupmanager/internal/store	2.757s
+ok  	groupmanager/internal/store	5.485s

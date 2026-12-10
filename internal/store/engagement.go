@@ -79,13 +79,14 @@ func loadEngagement(ctx context.Context, q queryer, p *model.Policy) error {
 		}
 	}
 	var fa ForceAddConfig
-	err = q.QueryRow(ctx, "SELECT enabled,required_count,audience_mode,custom_text,delete_after_seconds FROM engagement.force_add_configs WHERE bot_id=$1 AND chat_id=$2", sc.BotID, sc.ChatID).Scan(&fa.Enabled, &fa.RequiredCount, &fa.Scope, &fa.NotificationText, &del)
+	var faDel *int
+	err = q.QueryRow(ctx, "SELECT enabled,required_count,audience_mode,custom_text,delete_after_seconds FROM engagement.force_add_configs WHERE bot_id=$1 AND chat_id=$2", sc.BotID, sc.ChatID).Scan(&fa.Enabled, &fa.RequiredCount, &fa.Scope, &fa.NotificationText, &faDel)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
 	if err == nil {
-		if del != nil {
-			fa.DeleteAfterSeconds = *del
+		if faDel != nil {
+			fa.DeleteAfterSeconds = *faDel
 		}
 		if err = putSetting(p, "FORCE_ADD", fa); err != nil {
 			return err
@@ -217,12 +218,69 @@ func loadEngagement(ctx context.Context, q queryer, p *model.Policy) error {
 	}
 	return nil
 }
+func validateWelcomeConfig(v WelcomeConfig) (string, error) {
+	if v.DeleteAfterSeconds < 0 {
+		return "", errors.New("invalid welcome deletion interval")
+	}
+	typ := mediaType(v.MediaMethod)
+	if v.MediaMethod != "" && typ == "" {
+		return "", errors.New("unsupported welcome media")
+	}
+	return typ, nil
+}
+
+func normalizeForceAddConfig(v ForceAddConfig) (ForceAddConfig, error) {
+	if v.Scope == "" {
+		v.Scope = "ALL"
+	}
+	v.Scope = strings.ToUpper(strings.TrimSpace(v.Scope))
+	if v.Scope != "ALL" && v.Scope != "NEW" {
+		return v, errors.New("invalid ForceAdd audience mode")
+	}
+	if v.RequiredCount <= 0 {
+		return v, errors.New("ForceAdd count must be positive")
+	}
+	if v.DeleteAfterSeconds < 0 {
+		return v, errors.New("invalid ForceAdd deletion interval")
+	}
+	return v, nil
+}
+
+func validateWarningConfig(v WarningConfig) (WarningConfig, error) {
+	if v.Threshold <= 0 {
+		return v, errors.New("warning threshold must be positive")
+	}
+	v.Action = strings.ToUpper(strings.TrimSpace(v.Action))
+	if v.Action != "BAN" && v.Action != "MUTE" {
+		return v, errors.New("invalid warning punishment action")
+	}
+	return v, nil
+}
+
+func normalizeAutoAnswerAudience(audience string) (string, error) {
+	audience = strings.ToUpper(strings.TrimSpace(audience))
+	if audience == "" {
+		return "ALL_USERS", nil
+	}
+	switch audience {
+	case "ALL_USERS", "PROMOTED_ONLY", "OWNERS_ONLY":
+		return audience, nil
+	default:
+		return "", errors.New("invalid AutoAnswer audience")
+	}
+}
+
 func (t *Tx) persistEngagement(ctx context.Context, p model.Policy, actor int64) error {
 	for key, table := range map[string]string{"WELCOME": "welcome_configs", "FORCE_ADD": "force_add_configs", "FORCE_JOIN": "force_join_configs", "RULES": "group_rules", "NICKNAMES": "group_nicknames"} {
 		if _, ok := p.Settings[key]; !ok {
 			if _, err := t.conn.Exec(ctx, "DELETE FROM engagement."+table+" WHERE bot_id=$1 AND chat_id=$2", p.BotID, p.ChatID); err != nil {
 				return err
 			}
+		}
+	}
+	if _, ok := p.Settings["FORCE_JOIN"]; !ok {
+		if _, err := t.conn.Exec(ctx, "UPDATE engagement.force_join_targets SET enabled=false WHERE bot_id=$1 AND chat_id=$2", p.BotID, p.ChatID); err != nil {
+			return err
 		}
 	}
 	if _, ok := p.Settings["AUTO_ANSWERS"]; !ok {
@@ -238,27 +296,21 @@ func (t *Tx) persistEngagement(ctx context.Context, p model.Policy, actor int64)
 			if err := json.Unmarshal(b, &v); err != nil {
 				return err
 			}
-			if v.DeleteAfterSeconds < 0 {
-				return errors.New("invalid welcome deletion interval")
+			typ, err := validateWelcomeConfig(v)
+			if err != nil {
+				return err
 			}
-			typ := mediaType(v.MediaMethod)
-			if v.MediaMethod != "" && typ == "" {
-				return errors.New("unsupported welcome media")
-			}
-			if _, err := t.conn.Exec(ctx, `INSERT INTO engagement.welcome_configs(bot_id,chat_id,enabled,template,telegram_file_id,media_type,delete_after_seconds,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(bot_id,chat_id) DO UPDATE SET enabled=EXCLUDED.enabled,template=EXCLUDED.template,telegram_file_id=EXCLUDED.telegram_file_id,media_type=EXCLUDED.media_type,delete_after_seconds=EXCLUDED.delete_after_seconds,updated_by=EXCLUDED.updated_by,updated_at=now()`, p.BotID, p.ChatID, v.Enabled, v.Text, v.MediaFileID, typ, v.DeleteAfterSeconds, actor); err != nil {
+			if _, err := t.conn.Exec(ctx, `INSERT INTO engagement.welcome_configs(bot_id,chat_id,enabled,template,telegram_file_id,media_type,delete_after_seconds,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(bot_id,chat_id) DO UPDATE SET enabled=EXCLUDED.enabled,template=EXCLUDED.template,telegram_file_id=EXCLUDED.telegram_file_id,media_type=EXCLUDED.media_type,delete_after_seconds=EXCLUDED.delete_after_seconds,updated_by=EXCLUDED.updated_by,updated_at=now()`, p.BotID, p.ChatID, v.Enabled, v.Text, nullableText(v.MediaFileID), nullableText(typ), v.DeleteAfterSeconds, actor); err != nil {
 				return err
 			}
 		case "FORCE_ADD":
-			var v ForceAddConfig
-			if err := json.Unmarshal(b, &v); err != nil {
+			var raw ForceAddConfig
+			if err := json.Unmarshal(b, &raw); err != nil {
 				return err
 			}
-			if v.Scope == "" {
-				v.Scope = "ALL"
-			}
-			v.Scope = strings.ToUpper(v.Scope)
-			if v.RequiredCount <= 0 {
-				return errors.New("ForceAdd count must be positive")
+			v, err := normalizeForceAddConfig(raw)
+			if err != nil {
+				return err
 			}
 			if _, err := t.conn.Exec(ctx, `INSERT INTO engagement.force_add_configs(bot_id,chat_id,enabled,required_count,audience_mode,custom_text,delete_after_seconds) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(bot_id,chat_id) DO UPDATE SET enabled=EXCLUDED.enabled,required_count=EXCLUDED.required_count,audience_mode=EXCLUDED.audience_mode,custom_text=EXCLUDED.custom_text,delete_after_seconds=EXCLUDED.delete_after_seconds,updated_at=now()`, p.BotID, p.ChatID, v.Enabled, v.RequiredCount, v.Scope, v.NotificationText, v.DeleteAfterSeconds); err != nil {
 				return err
@@ -283,8 +335,12 @@ func (t *Tx) persistEngagement(ctx context.Context, p model.Policy, actor int64)
 				}
 			}
 		case "WARNING":
-			var v WarningConfig
-			if err := json.Unmarshal(b, &v); err != nil {
+			var raw WarningConfig
+			if err := json.Unmarshal(b, &raw); err != nil {
+				return err
+			}
+			v, err := validateWarningConfig(raw)
+			if err != nil {
 				return err
 			}
 			if _, err := t.conn.Exec(ctx, "UPDATE moderation.warning_policies SET warning_threshold=$3,punishment_action=$4,updated_by=$5,updated_at=now() WHERE bot_id=$1 AND chat_id=$2", p.BotID, p.ChatID, v.Threshold, v.Action, actor); err != nil {
@@ -333,7 +389,7 @@ func (t *Tx) persistEngagement(ctx context.Context, p model.Policy, actor int64)
 		case "ASL":
 			return errors.New("ASL disabled pending subject consent and privacy contract")
 		default:
-			if !json.Valid(b) {
+			if k == "" || len(k) > 100 || !json.Valid(b) {
 				return errors.New("invalid group option")
 			}
 			if _, err := t.conn.Exec(ctx, "INSERT INTO engagement.group_options(bot_id,chat_id,option_code,value) VALUES($1,$2,$3,$4)", p.BotID, p.ChatID, k, b); err != nil {
@@ -354,14 +410,15 @@ func (t *Tx) persistAnswers(ctx context.Context, sc model.Scope, answers []AutoA
 			return errors.New("invalid or duplicate AutoAnswer trigger/responses")
 		}
 		seen[term] = true
-		if a.Audience == "" {
-			a.Audience = "ALL_USERS"
+		audience, err := normalizeAutoAnswerAudience(a.Audience)
+		if err != nil {
+			return err
 		}
 		if a.CooldownSeconds < 0 {
 			return errors.New("invalid AutoAnswer cooldown")
 		}
 		var id string
-		if err := t.conn.QueryRow(ctx, `INSERT INTO engagement.auto_answer_triggers(bot_id,chat_id,normalized_trigger,audience,match_mode,cooldown_seconds) VALUES($1,$2,$3,$4,'EXACT',$5) ON CONFLICT(bot_id,chat_id,normalized_trigger,match_mode) DO UPDATE SET audience=EXCLUDED.audience,cooldown_seconds=EXCLUDED.cooldown_seconds,enabled=true,updated_at=now() RETURNING trigger_id::text`, sc.BotID, sc.ChatID, term, a.Audience, a.CooldownSeconds).Scan(&id); err != nil {
+		if err := t.conn.QueryRow(ctx, `INSERT INTO engagement.auto_answer_triggers(bot_id,chat_id,normalized_trigger,audience,match_mode,cooldown_seconds) VALUES($1,$2,$3,$4,'EXACT',$5) ON CONFLICT(bot_id,chat_id,normalized_trigger,match_mode) DO UPDATE SET audience=EXCLUDED.audience,cooldown_seconds=EXCLUDED.cooldown_seconds,enabled=true,updated_at=now() RETURNING trigger_id::text`, sc.BotID, sc.ChatID, term, audience, a.CooldownSeconds).Scan(&id); err != nil {
 			return err
 		}
 		// The upsert holds a row lock through commit, serializing the bounded list.
@@ -379,7 +436,7 @@ func (t *Tx) persistAnswers(ctx context.Context, sc model.Scope, answers []AutoA
 			if typ == "TEXT" && r.Text == "" || typ != "TEXT" && r.FileID == "" {
 				return errors.New("empty AutoAnswer response")
 			}
-			if _, err := t.conn.Exec(ctx, "INSERT INTO engagement.auto_answer_responses(trigger_id,bot_id,chat_id,response_type,text_content,telegram_file_id) VALUES($1::uuid,$2,$3,$4,$5,$6)", id, sc.BotID, sc.ChatID, typ, r.Text, r.FileID); err != nil {
+			if _, err := t.conn.Exec(ctx, "INSERT INTO engagement.auto_answer_responses(trigger_id,bot_id,chat_id,response_type,text_content,telegram_file_id) VALUES($1::uuid,$2,$3,$4,$5,$6)", id, sc.BotID, sc.ChatID, typ, nullableText(r.Text), nullableText(r.FileID)); err != nil {
 				return err
 			}
 		}

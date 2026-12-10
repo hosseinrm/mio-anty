@@ -584,3 +584,256 @@ func TestEditsAndServiceEventsDoNotConsumeMessageQuota(t *testing.T) {
 		}
 	}
 }
+
+func TestStrictPrecedenceNeverDowngradesAndAppliesToFilterFloodLimit(t *testing.T) {
+	// Normal BAN lock must NOT be downgraded by a weaker Strict MUTE action.
+	p := policyFixture()
+	p.Locks["PHOTO"] = model.Lock{Enabled: true, Action: "BAN"}
+	p.StrictEnabled = true
+	p.StrictAction = "MUTE"
+	p.StrictDurationSeconds = 1800
+	p.Strict["PHOTO"] = true
+	m := messageFixture()
+	m.Photo = true
+	d, err := engineFor(t, p).Evaluate(context.Background(), m)
+	if err != nil || d.Action != "BAN" || d.DurationSeconds != 0 {
+		t.Fatalf("strict downgraded BAN lock: %+v %v", d, err)
+	}
+
+	// Normal permanent MUTE lock beats temporary Strict MUTE.
+	p = policyFixture()
+	p.Locks["PHOTO"] = model.Lock{Enabled: true, Action: "MUTE"}
+	p.StrictEnabled = true
+	p.StrictAction = "MUTE"
+	p.StrictDurationSeconds = 1800
+	p.Strict["PHOTO"] = true
+	d, err = engineFor(t, p).Evaluate(context.Background(), m)
+	if err != nil || d.Action != "MUTE" || d.DurationSeconds != 0 {
+		t.Fatalf("temporary strict overrode permanent MUTE: %+v %v", d, err)
+	}
+
+	// Normal DELETE lock upgrades to Strict MUTE with duration.
+	p = policyFixture()
+	p.Locks["PHOTO"] = model.Lock{Enabled: true, Action: "DELETE"}
+	p.StrictEnabled = true
+	p.StrictAction = "MUTE"
+	p.StrictDurationSeconds = 1800
+	p.Strict["PHOTO"] = true
+	d, err = engineFor(t, p).Evaluate(context.Background(), m)
+	if err != nil || d.Action != "MUTE" || d.DurationSeconds != 1800 {
+		t.Fatalf("strict did not upgrade DELETE lock: %+v %v", d, err)
+	}
+
+	// Strict applies to FILTER and FLOOD/LIMIT without downgrading stronger rules.
+	p = policyFixture()
+	p.Filters = []model.Filter{{ID: "f1", Term: "spam", MatchMode: "WORD", Action: "DELETE", Enabled: true}}
+	p.Flood = model.CounterPolicy{Enabled: true, Count: 2, WindowMS: 3000, Action: "DELETE"}
+	p.StrictEnabled = true
+	p.StrictAction = "MUTE"
+	p.StrictDurationSeconds = 900
+	p.Strict["FILTER"] = true
+	p.Strict["FLOOD"] = true
+	e := engineFor(t, p)
+	e.Counters = counterFunc(func(context.Context, model.Scope, int64, string, int64, time.Duration, int64) (int64, error) {
+		return 3, nil
+	})
+	m = messageFixture()
+	m.Text = "pure spam here"
+	d, err = e.Evaluate(context.Background(), m)
+	if err != nil || d.Action != "MUTE" || d.DurationSeconds != 900 || len(d.Violations) != 2 {
+		t.Fatalf("strict FILTER/FLOOD mismatch: %+v %v", d, err)
+	}
+}
+
+func TestAhoCorasickTriePathSuffixAndWordBoundaries(t *testing.T) {
+	// Create >128 distinct starting bytes/terms to exercise buildTrie, sorted edge
+	// binary search (>8 root edges), failure/suffix links, and WORD boundaries.
+	filters := make([]model.Filter, 0, 150)
+	for i := 0; i < 140; i++ {
+		prefix := string(rune('a' + (i % 26)))
+		filters = append(filters, model.Filter{
+			ID:        fmt.Sprintf("pad-%03d", i),
+			Term:      fmt.Sprintf("%s_noise_%03d", prefix, i),
+			MatchMode: "SUBSTRING",
+			Action:    "DELETE",
+			Enabled:   true,
+		})
+	}
+	filters = append(filters,
+		model.Filter{ID: "ac-she", Term: "she", MatchMode: "SUBSTRING", Action: "DELETE", Enabled: true},
+		model.Filter{ID: "ac-he", Term: "he", MatchMode: "SUBSTRING", Action: "MUTE", Enabled: true},
+		model.Filter{ID: "ac-hers", Term: "hers", MatchMode: "SUBSTRING", Action: "WARN", Enabled: true},
+		model.Filter{ID: "ac-word", Term: "bad", MatchMode: "WORD", Action: "BAN", Enabled: true},
+		model.Filter{ID: "ac-fa", Term: "فارسی", MatchMode: "WORD", Action: "MUTE", Enabled: true},
+	)
+	m := compileMatcher(filters)
+	if len(m.nodes) == 0 {
+		t.Fatal("expected Aho-Corasick trie to be built above smallMatcherThreshold")
+	}
+	if got := m.match("ushers ushers"); len(got) != 3 {
+		t.Fatalf("AC suffix/dedup count = %d, want 3 (%+v)", len(got), got)
+	}
+	if got := m.match("badger"); len(got) != 0 {
+		t.Fatalf("AC WORD mode matched inside word: %+v", got)
+	}
+	if got := m.match("really (BAD) فارسی!"); len(got) != 2 {
+		t.Fatalf("AC WORD mode ASCII+Persian count = %d, want 2 (%+v)", len(got), got)
+	}
+}
+
+func TestBotAdderAdminStatusAndNilSafety(t *testing.T) {
+	p := policyFixture()
+	p.Locks["BOTADDER"] = model.Lock{Enabled: true, Action: "BAN"}
+	e := engineFor(t, p)
+
+	m := messageFixture()
+	m.NewMembers = []model.User{{ID: 999, IsBot: true}}
+	d, err := e.Evaluate(context.Background(), m)
+	if !errors.Is(err, ErrPolicyUnavailable) || d.Reason != "TELEGRAM_ADMIN_STATUS_UNKNOWN" || d.Action == "ALLOW" {
+		t.Fatalf("unknown admin status not fail-closed: %+v %v", d, err)
+	}
+
+	m.TelegramAdminKnown = true
+	m.IsTelegramAdmin = true
+	d, err = e.Evaluate(context.Background(), m)
+	if err != nil || d.Action != "ALLOW" {
+		t.Fatalf("Telegram admin bot-adder should be allowed: %+v %v", d, err)
+	}
+
+	m.IsTelegramAdmin = false
+	d, err = e.Evaluate(context.Background(), m)
+	if err != nil || d.Action != "BAN" || d.Reason != "LOCK_BOTADDER" {
+		t.Fatalf("non-admin bot-adder should be banned: %+v %v", d, err)
+	}
+
+	// Nil Engine and nil Snapshot fail closed safely without panicking.
+	var nilEngine *Engine
+	if d, err := nilEngine.Evaluate(context.Background(), messageFixture()); !errors.Is(err, ErrPolicyUnavailable) || d.Action == "ALLOW" {
+		t.Fatalf("nil Engine.Evaluate = %+v %v", d, err)
+	}
+	if d, err := nilEngine.EvaluatePinned(context.Background(), messageFixture(), nil); !errors.Is(err, ErrPolicyUnavailable) || d.Action == "ALLOW" {
+		t.Fatalf("nil Engine.EvaluatePinned = %+v %v", d, err)
+	}
+	var nilSnap *Snapshot
+	if nilSnap.Revision() != 0 || nilSnap.Scope().Valid() || nilSnap.HasFilters() || nilSnap.Capability("DELETE_MESSAGES") || nilSnap.Option("X") != nil {
+		t.Fatal("nil Snapshot accessors returned unexpected non-zero values")
+	}
+	if _, ok := nilSnap.Lock("LINK", time.Now()); ok {
+		t.Fatal("nil Snapshot.Lock returned ok")
+	}
+
+	// Single-violation Decide fast path rejects invalid action safely.
+	bad := Decide(model.Decision{}, []model.Violation{{Checker: "LINK", Action: "ALLOW"}})
+	if bad.Status != "POLICY_UNAVAILABLE" || bad.Action != "NONE" || bad.Delete {
+		t.Fatalf("Decide single invalid violation = %+v", bad)
+	}
+}
+
+func TestRegistryConcurrentEvictAndEvaluation(t *testing.T) {
+	r := NewRegistry()
+	p := policyFixture()
+	r.Activate(build(t, p))
+	e := &Engine{Provider: r}
+	var wg sync.WaitGroup
+	for g := 0; g < 4; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 300; i++ {
+				d, err := e.Evaluate(context.Background(), messageFixture())
+				if err != nil && !errors.Is(err, ErrPolicyUnavailable) {
+					t.Errorf("unexpected error: %v", err)
+				}
+				if err == nil && d.Status != "COMPLETE" {
+					t.Errorf("incomplete decision: %+v", d)
+				}
+				_ = r.Scopes()
+				_ = r.Len()
+			}
+		}()
+	}
+	for rev := int64(2); rev < 50; rev++ {
+		if rev%3 == 0 {
+			r.Evict(p.Scope)
+		}
+		p.Revision = rev
+		r.Activate(build(t, p))
+	}
+	wg.Wait()
+}
+
+func TestVIPStrictModeNoBypassAndExemptBehavior(t *testing.T) {
+	ctx := context.Background()
+
+	// Normal mode: VIP bypasses lock, filter, flood, and message limit.
+	p := policyFixture()
+	p.Members[2] = model.Member{Role: "VIP"}
+	p.Locks["PHOTO"] = model.Lock{Enabled: true, Action: "DELETE"}
+	p.Filters = []model.Filter{{ID: "f1", Term: "banned", MatchMode: "WORD", Action: "DELETE", Enabled: true}}
+	p.Flood = model.CounterPolicy{Enabled: true, Count: 1, WindowMS: 3000, Action: "DELETE"}
+	p.Limit = model.CounterPolicy{Enabled: true, Count: 1, WindowMS: 60000, Action: "DELETE"}
+	e := engineFor(t, p)
+	e.Counters = counterFunc(func(context.Context, model.Scope, int64, string, int64, time.Duration, int64) (int64, error) {
+		return 5, nil
+	})
+	m := messageFixture()
+	m.UserID = 2
+	m.Photo = true
+	m.Text = "banned"
+	d, err := e.Evaluate(ctx, m)
+	if err != nil || d.Action != "ALLOW" {
+		t.Fatalf("VIP should bypass normal-mode rules, got %+v %v", d, err)
+	}
+
+	// Strict Mode active: VIP must NOT bypass Strict Mode for locks, filter, flood, or limit.
+	p.StrictEnabled = true
+	p.StrictAction = "MUTE"
+	p.StrictDurationSeconds = 1200
+	p.Strict["PHOTO"] = true
+	p.Strict["FILTER"] = true
+	p.Strict["FLOOD"] = true
+	p.Strict["LIMIT"] = true
+	p.Locks["PHOTO"] = model.Lock{Enabled: true, Action: "BAN"} // normal BAN bypassed by VIP, strict MUTE applies
+	e = engineFor(t, p)
+	e.Counters = counterFunc(func(context.Context, model.Scope, int64, string, int64, time.Duration, int64) (int64, error) {
+		return 5, nil
+	})
+	d, err = e.Evaluate(ctx, m)
+	if err != nil || d.Action != "MUTE" || d.DurationSeconds != 1200 || len(d.Violations) != 4 {
+		t.Fatalf("VIP in Strict Mode = (%+v, %v), want MUTE/1200 with 4 violations", d, err)
+	}
+
+	// VIP with UPanel restriction on PHOTO loses normal-mode bypass too, so stronger normal BAN applies.
+	p.Members[2] = model.Member{Role: "VIP", Restrictions: map[string]bool{"PHOTO": true}}
+	e = engineFor(t, p)
+	e.Counters = counterFunc(func(context.Context, model.Scope, int64, string, int64, time.Duration, int64) (int64, error) {
+		return 5, nil
+	})
+	d, err = e.Evaluate(ctx, m)
+	if err != nil || d.Action != "BAN" || d.DurationSeconds != 0 {
+		t.Fatalf("UPanel-restricted VIP = (%+v, %v), want BAN/0", d, err)
+	}
+
+	// EXEMPT role retains Role == EXEMPT and bypasses LIMIT while remaining subject to PHOTO lock.
+	p2 := policyFixture()
+	p2.Members[3] = model.Member{Role: "EXEMPT", Exemptions: map[string]bool{"FORCE_ADD": true, "FORCE_JOIN": true, "MESSAGE_LIMIT": true}}
+	p2.Limit = model.CounterPolicy{Enabled: true, Count: 1, WindowMS: 60000, Action: "DELETE"}
+	p2.Locks["PHOTO"] = model.Lock{Enabled: true, Action: "DELETE"}
+	s2 := build(t, p2)
+	if got := s2.Role(p2.Scope, 3, time.Now().UTC()); got != "EXEMPT" {
+		t.Fatalf("EXEMPT role = %q, want EXEMPT", got)
+	}
+	e2 := engineFor(t, p2)
+	e2.Counters = counterFunc(func(context.Context, model.Scope, int64, string, int64, time.Duration, int64) (int64, error) {
+		return 9, nil
+	})
+	m2 := messageFixture()
+	m2.UserID = 3
+	if d, err = e2.Evaluate(ctx, m2); err != nil || d.Action != "ALLOW" {
+		t.Fatalf("EXEMPT should bypass LIMIT, got %+v %v", d, err)
+	}
+	m2.Photo = true
+	if d, err = e2.Evaluate(ctx, m2); err != nil || d.Action != "DELETE" || d.Reason != "LOCK_PHOTO" {
+		t.Fatalf("EXEMPT should not bypass PHOTO lock, got %+v %v", d, err)
+	}
+}

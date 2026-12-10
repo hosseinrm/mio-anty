@@ -32,6 +32,9 @@ func (e *Engine) engagementCommand(ctx context.Context, k commandContext) (Resul
 		if _, err := e.read(ctx, k, "MANAGE_ENGAGEMENT"); err != nil {
 			return e.deniedOrError(ctx, k, err)
 		}
+		if e.Redis == nil {
+			return e.reply(k, "Auto-Answer sessions are temporarily unavailable."), nil
+		}
 		s, err := e.Redis.StartSession(ctx, redisstate.Session{Scope: k.scope, UserID: k.actor, ContextChatID: k.actor, Kind: "ANSWER", Step: "AUDIENCE"})
 		if err != nil {
 			return Result{}, err
@@ -92,6 +95,9 @@ func (e *Engine) engagementCommand(ctx context.Context, k commandContext) (Resul
 	if sessionKind != "" && c.RawArgs == "" {
 		if _, err := e.read(ctx, k, "MANAGE_ENGAGEMENT"); err != nil {
 			return e.deniedOrError(ctx, k, err)
+		}
+		if e.Redis == nil {
+			return e.reply(k, "Interactive configuration sessions are temporarily unavailable."), nil
 		}
 		_, err := e.Redis.StartSession(ctx, redisstate.Session{Scope: k.scope, UserID: k.actor, ContextChatID: k.m.Chat.ID, Kind: sessionKind, Step: "INPUT"})
 		if err != nil {
@@ -155,6 +161,9 @@ func (e *Engine) engagementCommand(ctx context.Context, k commandContext) (Resul
 				fa["delete_after_seconds"] = n
 			}
 		case "setforceaddtext":
+			if utf8.RuneCountInString(c.RawArgs) > 3500 {
+				return input("ForceAdd text exceeds 3500 characters.")
+			}
 			fa["notification_text"] = c.RawArgs
 		case "delforceaddtext":
 			fa["notification_text"] = ""
@@ -173,6 +182,9 @@ func (e *Engine) engagementCommand(ctx context.Context, k commandContext) (Resul
 			}
 			fj["enabled"] = false
 		case "setforcejointext":
+			if utf8.RuneCountInString(c.RawArgs) > 3500 {
+				return input("ForceJoin text exceeds 3500 characters.")
+			}
 			fj["notification_text"] = c.RawArgs
 		case "delforcejointext":
 			fj["notification_text"] = ""
@@ -229,6 +241,9 @@ type autoAnswer struct {
 func (e *Engine) answerInput(ctx context.Context, k commandContext, s redisstate.Session) (Result, error) {
 	if _, err := e.read(ctx, k, "MANAGE_ENGAGEMENT"); err != nil {
 		return e.deniedOrError(ctx, k, err)
+	}
+	if e.Redis == nil {
+		return e.reply(k, "Auto-Answer sessions are temporarily unavailable."), nil
 	}
 	var data map[string]string
 	if json.Unmarshal(s.Data, &data) != nil {

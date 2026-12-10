@@ -1,0 +1,65 @@
+# Local Runtime Verification — 2026-12-10T08:30:56Z
+# Host: x86_64, Docker 29.1.3, Compose 2.40.3, go version go1.26.0 linux/amd64
+# Note: APP_PORT=18081 used because 0.0.0.0:8080 (unrelated http.server) and 127.0.0.1:18080 (existing tgm-v1-dev stack) were occupied.
+
+## Containers
+NAME                IMAGE                                                                                            COMMAND                  SERVICE    CREATED          STATUS                    PORTS
+tgm-v1-app-1        tgm-v1:local                                                                                     "/app/tgm serve"         app        18 minutes ago   Up 18 minutes (healthy)   127.0.0.1:18081->8080/tcp
+tgm-v1-postgres-1   postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35   "docker-entrypoint.s…"   postgres   43 minutes ago   Up 43 minutes (healthy)   5432/tcp
+tgm-v1-redis-1      redis:8.2.13@sha256:6958cfe3442d4b115602fcba225504639ce0044f8839dd7f0923220ce9acfc15             "docker-entrypoint.s…"   redis      43 minutes ago   Up 43 minutes (healthy)   6379/tcp
+
+## Migration Ledger
+20 migrations
+migrations/0019_restriction_revoking.sql
+migrations/0020_exempt_role.sql
+
+## Endpoints
+/healthz -> 200
+/readyz -> 200
+/health/dependencies -> 200
+/metrics -> 200
+/health/live -> 200
+/health/ready -> 200
+dependencies: {"postgres":true,"redis":true,"snapshots":true}
+
+
+## Container Hardening
+user= 65532:65532 read_only= True cap_drop= ['ALL'] security_opt= ['no-new-privileges:true']
+networks= ['tgm-v1_tgm-backend', 'tgm-v1_tgm-egress'] port_bindings= ['8080/tcp']
+
+## Log Hygiene (app/postgres/redis)
+app_log_lines=3 structured_json=3 secret_leaks=0 panic_or_fatal_mentions=0
+postgres_secret_leaks=0 panic_mentions=0
+redis_secret_leaks=0 panic_mentions=0
+
+## Image Target Verification
+{
+  "status": "PASS",
+  "scope": "structural platform/ELF checks only",
+  "image_id": "sha256:f3a78882a61b68f934634935a9f0121c7ea138740e9ba61f820c8f36c4dd004e",
+  "image_platform": "linux/amd64",
+  "binary_path_in_image": "/app/tgm",
+  "elf": {
+    "format": "ELF64 little-endian",
+    "e_machine": 62,
+    "machine": "x86-64",
+    "e_type": 2
+  },
+  "not_verified": [
+    "Linux behavior of ELF",
+    "Go build settings/CPU ISA",
+    "native ABI and dependency compatibility",
+    "runtime behavior/performance",
+    "registry manifest"
+  ]
+}
+
+## Smoke
+Smoke passed: health/metrics, webhook authentication, non-root read-only app, three-service topology, private databases, loopback application.
+
+## Restore Drill
+Restore drill passed: 55 tables, 20 migrations, tgm_app access verified on isolated database tgm_restore_drill_20261210081438_3111955; backup retained at backups/tgm-20261210T081438Z-3111959.dump.
+
+## Security Scans
+trivy CLI: absent. Containerized refresh skipped: DB download exceeded environment network/disk limits (146.67 MiB compressed; workspace free 1.4 GiB).
+govulncheck: absent; scripts/ci.sh --core completed. Re-run scripts/ci.sh --full after installing .engineering/tools/govulncheck.

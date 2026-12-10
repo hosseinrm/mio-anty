@@ -25,9 +25,14 @@ func (e *Engine) roleCommand(ctx context.Context, k commandContext) (Result, err
 		if role == "OWNER" {
 			lines = append(lines, fmt.Sprint(p.OwnerID))
 		} else {
+			now := time.Now().UTC()
 			ids := []int64{}
 			for uid, m := range p.Members {
-				if (m.Role == role || role == "EXEMPT" && hasExemptions(m)) && (m.ExpiresAt == nil || m.ExpiresAt.After(time.Now())) {
+				if role == "EXEMPT" {
+					if effectiveRole(m, now) == "EXEMPT" || hasActiveExemptions(m, now) {
+						ids = append(ids, uid)
+					}
+				} else if effectiveRole(m, now) == role {
 					ids = append(ids, uid)
 				}
 			}
@@ -50,6 +55,9 @@ func (e *Engine) roleCommand(ctx context.Context, k commandContext) (Result, err
 		if target.ID == p.OwnerID {
 			return e.reply(k, "The verified Owner cannot be changed through UPanel."), nil
 		}
+		if e.Redis == nil {
+			return e.reply(k, "UPanel sessions are temporarily unavailable."), nil
+		}
 		data, _ := json.Marshal(map[string]int64{"target": target.ID})
 		s, err := e.Redis.StartSession(ctx, redisstate.Session{Scope: k.scope, UserID: k.actor, ContextChatID: k.m.Chat.ID, Kind: "UPANEL", Step: "EDIT", Data: data})
 		if err != nil {
@@ -70,7 +78,19 @@ func (e *Engine) roleCommand(ctx context.Context, k commandContext) (Result, err
 	}
 	return e.change(ctx, k, "MANAGE_ROLES", func(p *model.Policy) error { return mutateRole(p, k.c.Name, target.ID, expiry) })
 }
+func effectiveRole(m model.Member, now time.Time) string {
+	if m.Role == "" {
+		return "REGULAR"
+	}
+	if m.ExpiresAt != nil && !now.Before(*m.ExpiresAt) {
+		return "REGULAR"
+	}
+	return m.Role
+}
 func mutateRole(p *model.Policy, command string, user int64, expiry *time.Time) error {
+	return mutateRoleAt(p, command, user, expiry, time.Now().UTC())
+}
+func mutateRoleAt(p *model.Policy, command string, user int64, expiry *time.Time, now time.Time) error {
 	if user <= 0 || user == p.OwnerID {
 		return input("The verified Owner cannot be reassigned or demoted.")
 	}
@@ -78,38 +98,56 @@ func mutateRole(p *model.Policy, command string, user int64, expiry *time.Time) 
 		p.Members = map[int64]model.Member{}
 	}
 	m := p.Members[user]
+	eff := effectiveRole(m, now)
 	switch command {
 	case "promote", "settempmod":
 		m.Role = "MODERATOR"
 		m.ExpiresAt = expiry
+		m.Exemptions = nil
+		m.ExemptionExpires = nil
 	case "demote":
 		if m.Role == "MODERATOR" {
 			m.Role = "REGULAR"
 			m.ExpiresAt = nil
 			m.Permissions = nil
+			m.PermissionExpires = nil
 		}
 	case "setvip", "settempvip":
-		if m.Role == "MODERATOR" {
+		if eff == "MODERATOR" {
 			return input("Demote this Moderator before granting VIP.")
+		}
+		if m.Role == "MODERATOR" {
+			m.Permissions = nil
+			m.PermissionExpires = nil
 		}
 		m.Role = "VIP"
 		m.ExpiresAt = expiry
+		m.Exemptions = nil
+		m.ExemptionExpires = nil
 	case "remvip":
 		if m.Role == "VIP" {
 			m.Role = "REGULAR"
 			m.ExpiresAt = nil
 		}
 	case "exempt":
-		if m.Role == "MODERATOR" || m.Role == "VIP" {
+		if eff == "MODERATOR" || eff == "VIP" {
 			return input("Exempt applies to regular members; remove the existing role first.")
 		}
+		if m.Role == "MODERATOR" {
+			m.Permissions = nil
+			m.PermissionExpires = nil
+		}
 		m.Role = "EXEMPT"
+		m.ExpiresAt = nil
 		m.Exemptions = map[string]bool{"FORCE_ADD": true, "FORCE_JOIN": true, "MESSAGE_LIMIT": true}
+		m.ExemptionExpires = nil
 	case "remexempt":
 		if m.Role == "EXEMPT" {
 			m.Role = "REGULAR"
+			m.ExpiresAt = nil
 		}
 		m.Exemptions = nil
+		m.ExemptionExpires = nil
 	default:
 		return input("Unsupported role operation.")
 	}
@@ -127,25 +165,36 @@ func keyboard(buttons []button) map[string]any {
 	return map[string]any{"inline_keyboard": rows}
 }
 func (e *Engine) upanel(k commandContext, s redisstate.Session, p model.Policy, target int64) Result {
+	now := time.Now().UTC()
 	m := p.Members[target]
+	role := effectiveRole(m, now)
 	buttons := []button{}
-	if m.Role == "MODERATOR" {
+	if role == "MODERATOR" {
 		for index, permission := range managementPermissions {
-			buttons = append(buttons, button{fmt.Sprintf("%s: %t", permission, activeOverlay(m.Permissions, m.PermissionExpires, permission, time.Now().UTC())), callbackData(s, "p", fmt.Sprint(index))})
+			buttons = append(buttons, button{fmt.Sprintf("%s: %t", permission, activeOverlay(m.Permissions, m.PermissionExpires, permission, now)), callbackData(s, "p", fmt.Sprint(index))})
 		}
 	}
 	for _, d := range checker.Definitions() {
 		if d.Supported && !d.Workflow {
-			buttons = append(buttons, button{fmt.Sprintf("Restrict %s: %t", d.Name, activeOverlay(m.Restrictions, m.RestrictionExpires, d.Code, time.Now().UTC())), callbackData(s, "r", d.Code)})
+			buttons = append(buttons, button{fmt.Sprintf("Restrict %s: %t", d.Name, activeOverlay(m.Restrictions, m.RestrictionExpires, d.Code, now)), callbackData(s, "r", d.Code)})
 		}
 	}
 	buttons = append(buttons, button{"Finish", callbackData(s, "finish")})
-	return e.replyMarkup(k, fmt.Sprintf("UPanel for %d (%s). Changes require current Owner authority.", target, m.Role), keyboard(buttons))
+	return e.replyMarkup(k, fmt.Sprintf("UPanel for %d (%s). Changes require current Owner authority.", target, role), keyboard(buttons))
 }
 
 func hasExemptions(m model.Member) bool {
 	for _, enabled := range m.Exemptions {
 		if enabled {
+			return true
+		}
+	}
+	return false
+}
+
+func hasActiveExemptions(m model.Member, now time.Time) bool {
+	for code := range m.Exemptions {
+		if activeOverlay(m.Exemptions, m.ExemptionExpires, code, now) {
 			return true
 		}
 	}

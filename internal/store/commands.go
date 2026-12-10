@@ -28,6 +28,15 @@ type StatsResult struct{ Messages, ActiveUsers, DeletedMessages, Joins, Leaves, 
 
 func (s *Store) ResolveUser(ctx context.Context, sc model.Scope, username string) (model.User, error) {
 	var u model.User
+	if s == nil {
+		return u, errors.New("PostgreSQL pool not initialized")
+	}
+	if err := s.validScope(sc); err != nil {
+		return u, err
+	}
+	if s.Pool == nil {
+		return u, errors.New("PostgreSQL pool not initialized")
+	}
 	err := s.Pool.QueryRow(ctx, `SELECT u.user_id,coalesce(u.username,''),coalesce(u.first_name,''),coalesce(u.last_name,''),u.is_bot FROM identity.users u JOIN identity.group_memberships m ON m.user_id=u.user_id WHERE m.bot_id=$1 AND m.chat_id=$2 AND lower(u.username)=lower($3) AND m.membership_status NOT IN ('LEFT','BANNED') ORDER BY m.last_observed_at DESC LIMIT 1`, sc.BotID, sc.ChatID, strings.TrimPrefix(username, "@")).Scan(&u.ID, &u.Username, &u.FirstName, &u.LastName, &u.IsBot)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrNotFound
@@ -35,6 +44,15 @@ func (s *Store) ResolveUser(ctx context.Context, sc model.Scope, username string
 	return u, err
 }
 func (s *Store) ListWarnings(ctx context.Context, sc model.Scope) ([]WarningEntry, error) {
+	if s == nil {
+		return nil, errors.New("PostgreSQL pool not initialized")
+	}
+	if err := s.validScope(sc); err != nil {
+		return nil, err
+	}
+	if s.Pool == nil {
+		return nil, errors.New("PostgreSQL pool not initialized")
+	}
 	rows, err := s.Pool.Query(ctx, "SELECT user_id,count(*) FROM moderation.warning_records WHERE bot_id=$1 AND chat_id=$2 AND status='ACTIVE' GROUP BY user_id ORDER BY user_id", sc.BotID, sc.ChatID)
 	if err != nil {
 		return nil, err
@@ -51,7 +69,16 @@ func (s *Store) ListWarnings(ctx context.Context, sc model.Scope) ([]WarningEntr
 	return out, rows.Err()
 }
 func (s *Store) ListRestrictions(ctx context.Context, sc model.Scope, kind string) ([]RestrictionEntry, error) {
-	rows, err := s.Pool.Query(ctx, "SELECT user_id,restriction_type,status,expires_at FROM moderation.member_restrictions WHERE bot_id=$1 AND chat_id=$2 AND restriction_type=$3 AND status IN ('PENDING','ACTIVE','UNKNOWN') ORDER BY user_id", sc.BotID, sc.ChatID, kind)
+	if s == nil {
+		return nil, errors.New("PostgreSQL pool not initialized")
+	}
+	if err := s.validScope(sc); err != nil {
+		return nil, err
+	}
+	if s.Pool == nil {
+		return nil, errors.New("PostgreSQL pool not initialized")
+	}
+	rows, err := s.Pool.Query(ctx, "SELECT user_id,restriction_type,status,expires_at FROM moderation.member_restrictions WHERE bot_id=$1 AND chat_id=$2 AND restriction_type=$3 AND status IN ('PENDING','ACTIVE','REVOKING','UNKNOWN') ORDER BY user_id", sc.BotID, sc.ChatID, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -68,6 +95,15 @@ func (s *Store) ListRestrictions(ctx context.Context, sc model.Scope, kind strin
 }
 func (s *Store) Stats(ctx context.Context, sc model.Scope, userID int64, from, to time.Time) (StatsResult, error) {
 	var v StatsResult
+	if s == nil {
+		return v, errors.New("PostgreSQL pool not initialized")
+	}
+	if err := s.validScope(sc); err != nil {
+		return v, err
+	}
+	if s.Pool == nil {
+		return v, errors.New("PostgreSQL pool not initialized")
+	}
 	var err error
 	if userID == 0 {
 		err = s.Pool.QueryRow(ctx, `SELECT coalesce(sum(messages),0),coalesce(sum(active_users),0),coalesce(sum(deleted_messages),0),coalesce(sum(joins),0),coalesce(sum(leaves),0),coalesce(sum(members_added),0),coalesce(sum(violations),0),coalesce(sum(warnings),0) FROM analytics.group_daily_stats WHERE bot_id=$1 AND chat_id=$2 AND stat_date>=$3::date AND stat_date<=$4::date`, sc.BotID, sc.ChatID, from, to).Scan(&v.Messages, &v.ActiveUsers, &v.DeletedMessages, &v.Joins, &v.Leaves, &v.MembersAdded, &v.Violations, &v.Warnings)
@@ -90,12 +126,15 @@ func eventNumber(key string) int64 {
 // shared command engine; scope, creator protection and state stay enforced here.
 func (s *Store) CommandModeration(ctx context.Context, sc model.Scope, actor, target int64, eventKey, kind string, duration int) ([]Action, error) {
 	var actions []Action
-	if actor <= 0 || eventKey == "" || duration < 0 {
+	if err := s.validScope(sc); err != nil || actor <= 0 || eventKey == "" || duration < 0 {
 		return nil, errors.New("invalid moderation command")
 	}
 	err := s.InTx(ctx, func(t *Tx) error {
 		var head int64
 		if err := t.conn.QueryRow(ctx, "SELECT current_revision FROM runtime.group_policy_heads WHERE bot_id=$1 AND chat_id=$2 FOR UPDATE", sc.BotID, sc.ChatID).Scan(&head); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
 			return err
 		}
 		var exists bool
@@ -160,7 +199,7 @@ func (s *Store) CommandModeration(ctx context.Context, sc model.Scope, actor, ta
 				return errors.New("unmute requires verified previous/group default permissions")
 			case "KICK":
 				var banned bool
-				if err = t.conn.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM moderation.member_restrictions WHERE bot_id=$1 AND chat_id=$2 AND user_id=$3 AND restriction_type='BAN' AND status IN ('PENDING','ACTIVE','UNKNOWN'))", sc.BotID, sc.ChatID, target).Scan(&banned); err != nil {
+				if err = t.conn.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM moderation.member_restrictions WHERE bot_id=$1 AND chat_id=$2 AND user_id=$3 AND restriction_type='BAN' AND status IN ('PENDING','ACTIVE','REVOKING','UNKNOWN'))", sc.BotID, sc.ChatID, target).Scan(&banned); err != nil {
 					return err
 				}
 				if banned {
@@ -188,7 +227,7 @@ func (s *Store) CommandModeration(ctx context.Context, sc model.Scope, actor, ta
 				}
 			}
 			if kind == "UNBAN" {
-				if _, err = t.conn.Exec(ctx, "UPDATE moderation.member_restrictions SET status='REVOKED',revoked_at=now(),state_version=state_version+1 WHERE bot_id=$1 AND chat_id=$2 AND user_id=$3 AND restriction_type='BAN' AND status IN ('ACTIVE','PENDING','UNKNOWN')", sc.BotID, sc.ChatID, target); err != nil {
+				if _, err = t.conn.Exec(ctx, "UPDATE moderation.member_restrictions SET status='REVOKING',state_version=state_version+1 WHERE bot_id=$1 AND chat_id=$2 AND user_id=$3 AND restriction_type='BAN' AND status IN ('ACTIVE','PENDING','REVOKING','UNKNOWN')", sc.BotID, sc.ChatID, target); err != nil {
 					return err
 				}
 			}
@@ -229,12 +268,15 @@ func authorizeModeration(p model.Policy, actor, target int64, permission string)
 // RestoreMember requires Telegram's captured or freshly verified group-default
 // permissions; the repository never invents an unrestricted permission set.
 func (s *Store) RestoreMember(ctx context.Context, sc model.Scope, actor, target int64, eventKey string, permissions map[string]bool) error {
-	if len(permissions) == 0 || target <= 0 || eventKey == "" {
+	if err := s.validScope(sc); err != nil || len(permissions) == 0 || target <= 0 || eventKey == "" {
 		return errors.New("verified restore permissions required")
 	}
 	return s.InTx(ctx, func(t *Tx) error {
 		var head int64
 		if err := t.conn.QueryRow(ctx, "SELECT current_revision FROM runtime.group_policy_heads WHERE bot_id=$1 AND chat_id=$2 FOR UPDATE", sc.BotID, sc.ChatID).Scan(&head); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
 			return err
 		}
 		var exists bool
@@ -252,7 +294,7 @@ func (s *Store) RestoreMember(ctx context.Context, sc model.Scope, actor, target
 		if err = authorizeModeration(p, actor, target, "MANAGE_MUTES"); err != nil {
 			return err
 		}
-		if _, err = t.conn.Exec(ctx, "UPDATE moderation.member_restrictions SET status='REVOKED',revoked_at=now(),state_version=state_version+1 WHERE bot_id=$1 AND chat_id=$2 AND user_id=$3 AND restriction_type IN ('MUTE','SILENCE','RESTRICT') AND status IN ('PENDING','ACTIVE','UNKNOWN')", sc.BotID, sc.ChatID, target); err != nil {
+		if _, err = t.conn.Exec(ctx, "UPDATE moderation.member_restrictions SET status='REVOKING',state_version=state_version+1 WHERE bot_id=$1 AND chat_id=$2 AND user_id=$3 AND restriction_type IN ('MUTE','SILENCE','RESTRICT') AND status IN ('PENDING','ACTIVE','REVOKING','UNKNOWN')", sc.BotID, sc.ChatID, target); err != nil {
 			return err
 		}
 		payload, _ := json.Marshal(map[string]any{"chat_id": sc.ChatID, "user_id": target, "permissions": permissions, "use_independent_chat_permissions": true})
@@ -272,8 +314,17 @@ type RecentMessage struct {
 }
 
 func (s *Store) RecentMessages(ctx context.Context, sc model.Scope, count int) ([]RecentMessage, error) {
+	if s == nil {
+		return nil, errors.New("PostgreSQL pool not initialized")
+	}
+	if err := s.validScope(sc); err != nil {
+		return nil, err
+	}
 	if count < 1 || count > 1000 {
 		return nil, errors.New("invalid cleanup count")
+	}
+	if s.Pool == nil {
+		return nil, errors.New("PostgreSQL pool not initialized")
 	}
 	rows, err := s.Pool.Query(ctx, "SELECT message_id,max(message_date) FROM moderation.moderation_cases WHERE bot_id=$1 AND chat_id=$2 AND message_id IS NOT NULL AND message_date>now()-interval '48 hours' AND message_date<=now() GROUP BY message_id ORDER BY message_id DESC LIMIT $3", sc.BotID, sc.ChatID, count)
 	if err != nil {

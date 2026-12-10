@@ -130,45 +130,43 @@ func classifyText(text string, entities []model.Entity) Characteristics {
 		return 0
 	}
 	var c Characteristics
-	if strings.TrimSpace(text) != "" {
-		c |= HasText
-	}
 	units := 0
-	for _, r := range text {
-		units += utf16.RuneLen(r)
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
-			c |= HasEnglish
-		}
-		if unicode.In(r, unicode.Arabic) && unicode.IsLetter(r) {
-			c |= HasPersian
-		}
-	}
-	// Telegram emits URL/mention/hashtag entities. A limited textual fallback also
-	// catches manually constructed updates without inventing external URL checks.
-	if containsASCIIFold(text, "https://") || containsASCIIFold(text, "http://") || containsASCIIFold(text, "www.") || containsASCIIFold(text, "t.me/") {
-		c |= HasLink
-	}
-	if strings.HasPrefix(strings.TrimLeftFunc(text, unicode.IsSpace), "/") {
-		c |= HasCommand
-	}
+	seenNonSpace := false
+	hasNonASCII := false
+	var prevRune rune
 	for i, r := range text {
-		if r != '@' && r != '#' {
-			continue
-		}
-		if i > 0 {
-			prev, _ := utf8.DecodeLastRuneInString(text[:i])
-			if unicode.IsLetter(prev) || unicode.IsNumber(prev) || prev == '_' {
-				continue
+		if r >= utf8.RuneSelf {
+			hasNonASCII = true
+			units += utf16.RuneLen(r)
+			if r >= 0x0600 && unicode.In(r, unicode.Arabic) && unicode.IsLetter(r) {
+				c |= HasPersian
+			}
+		} else {
+			units++
+			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+				c |= HasEnglish
 			}
 		}
-		next, _ := utf8.DecodeRuneInString(text[i+1:])
-		if unicode.IsLetter(next) || unicode.IsNumber(next) || next == '_' {
-			if r == '@' {
-				c |= HasUsername
-			} else {
-				c |= HasHashtag
+		if !seenNonSpace && !unicode.IsSpace(r) {
+			seenNonSpace = true
+			c |= HasText
+			if r == '/' {
+				c |= HasCommand
 			}
 		}
+		if r == '@' || r == '#' {
+			if i == 0 || (!unicode.IsLetter(prevRune) && !unicode.IsNumber(prevRune) && prevRune != '_') {
+				next, _ := utf8.DecodeRuneInString(text[i+1:])
+				if unicode.IsLetter(next) || unicode.IsNumber(next) || next == '_' {
+					if r == '@' {
+						c |= HasUsername
+					} else {
+						c |= HasHashtag
+					}
+				}
+			}
+		}
+		prevRune = r
 	}
 	customEmoji := 0
 	for _, e := range entities {
@@ -192,16 +190,23 @@ func classifyText(text string, entities []model.Entity) Characteristics {
 			customEmoji++
 		}
 	}
-	count, only := emojiSummary(text)
+	// Telegram emits URL/mention/hashtag entities. A limited textual fallback also
+	// catches manually constructed updates without inventing external URL checks.
+	if c&HasLink == 0 && (containsASCIIFold(text, "https://") || containsASCIIFold(text, "http://") || containsASCIIFold(text, "www.") || containsASCIIFold(text, "t.me/")) {
+		c |= HasLink
+	}
 	if customEmoji > 0 {
 		c |= HasEmoji
 	}
-	if count > 0 {
-		c |= HasEmoji
-		if only {
-			c |= HasJustEmoji
-			if count == 1 {
-				c |= HasOneEmoji
+	if hasNonASCII {
+		count, only := emojiSummary(text)
+		if count > 0 {
+			c |= HasEmoji
+			if only {
+				c |= HasJustEmoji
+				if count == 1 {
+					c |= HasOneEmoji
+				}
 			}
 		}
 	}

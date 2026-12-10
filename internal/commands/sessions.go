@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"groupmanager/internal/checker"
 	"groupmanager/internal/model"
@@ -14,6 +15,9 @@ import (
 )
 
 func (e *Engine) menu(ctx context.Context, k commandContext) (Result, error) {
+	if e.Redis == nil {
+		return e.reply(k, "Interactive menus are temporarily unavailable."), nil
+	}
 	s, err := e.Redis.StartSession(ctx, redisstate.Session{Scope: model.Scope{BotID: e.BotID, ChatID: k.actor}, UserID: k.actor, ContextChatID: k.actor, Kind: "MENU", Step: "ROOT"})
 	if err != nil {
 		return Result{}, err
@@ -21,6 +25,12 @@ func (e *Engine) menu(ctx context.Context, k commandContext) (Result, error) {
 	return e.rootMenu(k, s), nil
 }
 func (e *Engine) register(ctx context.Context, k commandContext, group int64) (Result, error) {
+	if e.Telegram == nil {
+		return e.reply(k, "Telegram creator verification failed. Confirm the bot belongs to this supergroup."), nil
+	}
+	if e.Store == nil {
+		return Result{}, errors.New("command store unavailable")
+	}
 	scope := model.Scope{BotID: e.BotID, ChatID: group}
 	var creator telegram.MemberStatus
 	if err := e.Telegram.Get(ctx, "getChatMember", map[string]any{"chat_id": group, "user_id": k.actor}, &creator); err != nil {
@@ -50,6 +60,9 @@ func (e *Engine) register(ctx context.Context, k commandContext, group int64) (R
 		if err := e.Activate(ctx, scope); err != nil {
 			return e.reply(k, "Group registered durably; runtime policy activation is pending."), nil
 		}
+	}
+	if e.Redis == nil {
+		return e.reply(k, fmt.Sprintf("Group %d registered and active; private session storage is temporarily unavailable.", group)), nil
 	}
 	_, err := e.Redis.StartSession(ctx, redisstate.Session{Scope: scope, UserID: k.actor, ContextChatID: k.actor, Kind: "GROUP", Step: "SELECTED"})
 	if err != nil {
@@ -133,10 +146,11 @@ func (e *Engine) callback(ctx context.Context, k commandContext) (Result, error)
 		if len(args) != 0 {
 			return e.reply(k, "Invalid interaction."), nil
 		}
-		if _, err = e.Redis.Advance(ctx, s, s.Step, s.Data); err != nil {
+		next, err := e.Redis.Advance(ctx, s, s.Step, s.Data)
+		if err != nil {
 			return e.reply(k, "This interaction has already been used."), nil
 		}
-		if err = e.Redis.EndSession(ctx, s); err != nil {
+		if err = e.Redis.EndSession(ctx, next); err != nil {
 			return Result{}, err
 		}
 		return e.reply(k, "Session finished."), nil
@@ -182,21 +196,22 @@ func (e *Engine) callback(ctx context.Context, k commandContext) (Result, error)
 			if d.Target == p.OwnerID {
 				return input("Owner permissions cannot be changed.")
 			}
+			now := time.Now().UTC()
 			m := p.Members[d.Target]
 			if op == "p" {
-				if m.Role != "MODERATOR" {
+				if effectiveRole(m, now) != "MODERATOR" {
 					return input("Target is not a Moderator.")
 				}
 				if m.Permissions == nil {
 					m.Permissions = map[string]bool{}
 				}
-				m.Permissions[permission] = !activeOverlay(m.Permissions, m.PermissionExpires, permission, time.Now().UTC())
+				m.Permissions[permission] = !activeOverlay(m.Permissions, m.PermissionExpires, permission, now)
 				delete(m.PermissionExpires, permission)
 			} else {
 				if m.Restrictions == nil {
 					m.Restrictions = map[string]bool{}
 				}
-				m.Restrictions[permission] = !activeOverlay(m.Restrictions, m.RestrictionExpires, permission, time.Now().UTC())
+				m.Restrictions[permission] = !activeOverlay(m.Restrictions, m.RestrictionExpires, permission, now)
 				delete(m.RestrictionExpires, permission)
 			}
 			if p.Members == nil {
@@ -262,7 +277,7 @@ func (e *Engine) sessionInput(ctx context.Context, k commandContext, s redisstat
 		name := map[string]string{"WELCOME_TEXT": "setwelcome", "FORCE_ADD_TEXT": "setforceaddtext", "FORCE_JOIN_TEXT": "setforcejointext", "RULES": "setrules", "LINK": "setlink"}[s.Kind]
 		k.c = Command{Name: name, RawArgs: k.m.Text, Args: strings.Fields(k.m.Text)}
 		res, err := e.engagementCommand(ctx, k)
-		if err == nil && res.Saved {
+		if err == nil && res.Saved && e.Redis != nil {
 			_ = e.Redis.EndSession(ctx, s)
 		}
 		return res, err
@@ -276,7 +291,7 @@ func (e *Engine) sessionInput(ctx context.Context, k commandContext, s redisstat
 				putOption(p, "WELCOME", v)
 				return nil
 			})
-			if err == nil && res.Saved {
+			if err == nil && res.Saved && e.Redis != nil {
 				_ = e.Redis.EndSession(ctx, s)
 			}
 			return res, err

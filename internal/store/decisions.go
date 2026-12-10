@@ -90,7 +90,7 @@ func (t *Tx) recordRestriction(ctx context.Context, sc model.Scope, user int64, 
 	}
 	var id string
 	var version int64
-	err := t.conn.QueryRow(ctx, `INSERT INTO moderation.member_restrictions(bot_id,chat_id,user_id,restriction_type,status,source_case_id,expires_at) VALUES($1,$2,$3,$4,'PENDING',$5::uuid,$6) ON CONFLICT(bot_id,chat_id,user_id,restriction_type) WHERE status IN ('PENDING','ACTIVE','UNKNOWN') DO UPDATE SET status='PENDING',expires_at=EXCLUDED.expires_at,source_case_id=EXCLUDED.source_case_id,state_version=moderation.member_restrictions.state_version+1 RETURNING restriction_id::text,state_version`, sc.BotID, sc.ChatID, user, kind, nullableText(caseID), expires).Scan(&id, &version)
+	err := t.conn.QueryRow(ctx, `INSERT INTO moderation.member_restrictions(bot_id,chat_id,user_id,restriction_type,status,source_case_id,expires_at) VALUES($1,$2,$3,$4,'PENDING',$5::uuid,$6) ON CONFLICT(bot_id,chat_id,user_id,restriction_type) WHERE status IN ('PENDING','ACTIVE','REVOKING','UNKNOWN') DO UPDATE SET status='PENDING',expires_at=EXCLUDED.expires_at,source_case_id=EXCLUDED.source_case_id,state_version=moderation.member_restrictions.state_version+1 RETURNING restriction_id::text,state_version`, sc.BotID, sc.ChatID, user, kind, nullableText(caseID), expires).Scan(&id, &version)
 	if err != nil {
 		return err
 	}

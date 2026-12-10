@@ -73,12 +73,12 @@ func (e *Engine) utilityCommand(ctx context.Context, k commandContext) (Result, 
 		if k.m.Reply != nil && k.m.Reply.From != nil {
 			target = k.m.Reply.From
 		}
-		if target == nil {
+		if target == nil || target.ID <= 0 {
 			return e.reply(k, "Reply to a user message."), nil
 		}
 		return e.reply(k, fmt.Sprintf("Telegram user ID: %d\nName: %s %s\nUsername: @%s", target.ID, target.FirstName, target.LastName, target.Username)), nil
 	case "echo":
-		if k.m.Reply == nil || strings.TrimSpace(k.c.RawArgs) == "" {
+		if k.m.Reply == nil || k.m.Reply.ID <= 0 || k.m.Reply.Chat.ID != k.m.Chat.ID || strings.TrimSpace(k.c.RawArgs) == "" {
 			return e.reply(k, "Reply to a message and send Echo followed by the text the bot should send."), nil
 		}
 		if !p.Capabilities["DELETE_MESSAGES"] {
@@ -120,6 +120,9 @@ func (e *Engine) utilityCommand(ctx context.Context, k commandContext) (Result, 
 			if err != nil {
 				return e.reply(k, err.Error()), nil
 			}
+		}
+		if e.Telegram == nil {
+			return e.reply(k, "Telegram could not retrieve this profile picture."), nil
 		}
 		var photos struct {
 			Total  int               `json:"total_count"`

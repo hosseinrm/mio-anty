@@ -68,27 +68,56 @@ func Open(ctx context.Context, url string, max int32) (*Store, error) {
 	}
 	return s, nil
 }
-func (s *Store) Close()                         { s.Pool.Close() }
-func (s *Store) Ping(ctx context.Context) error { return s.Pool.Ping(ctx) }
+func (s *Store) Close() {
+	if s != nil && s.Pool != nil {
+		s.Pool.Close()
+	}
+}
+func (s *Store) Ping(ctx context.Context) error {
+	if s == nil || s.Pool == nil {
+		return errors.New("PostgreSQL pool not initialized")
+	}
+	return s.Pool.Ping(ctx)
+}
+func (s *Store) validScope(sc model.Scope) error {
+	if !sc.Valid() || sc.ChatID >= 0 || (s != nil && s.BotID > 0 && sc.BotID != s.BotID) {
+		return errors.New("invalid group tenant scope")
+	}
+	return nil
+}
 
 // Migrate serializes runners with a session advisory lock and checks immutable
 // migration hashes before applying each migration in its own transaction.
 func Migrate(ctx context.Context, url string) error {
+	if strings.TrimSpace(url) == "" {
+		return errors.New("migration connection URL required")
+	}
 	c, err := pgx.Connect(ctx, url)
 	if err != nil {
 		return errors.New("migration connection failed")
 	}
-	defer c.Close(context.Background())
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = c.Close(closeCtx)
+	}()
 	if _, err = c.Exec(ctx, "SELECT pg_advisory_lock(746176030)"); err != nil {
 		return err
 	}
-	defer c.Exec(context.Background(), "SELECT pg_advisory_unlock(746176030)")
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = c.Exec(unlockCtx, "SELECT pg_advisory_unlock(746176030)")
+	}()
 	if _, err = c.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS tgm_migrations; CREATE TABLE IF NOT EXISTS tgm_migrations.schema_migrations(version text PRIMARY KEY,checksum text NOT NULL,applied_at timestamptz NOT NULL DEFAULT now())"); err != nil {
 		return err
 	}
 	names, err := fs.Glob(migrations, "migrations/*.sql")
 	if err != nil {
 		return err
+	}
+	if len(names) == 0 {
+		return errors.New("no embedded migrations found")
 	}
 	sort.Strings(names)
 	for _, name := range names {
@@ -117,7 +146,9 @@ func Migrate(ctx context.Context, url string) error {
 			_, err = tx.Exec(ctx, "INSERT INTO tgm_migrations.schema_migrations(version,checksum) VALUES($1,$2)", name, hash)
 		}
 		if err != nil {
-			tx.Rollback(ctx)
+			rbCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = tx.Rollback(rbCtx)
+			cancel()
 			return fmt.Errorf("migration %s: %w", name, err)
 		}
 		if err = tx.Commit(ctx); err != nil {
@@ -127,6 +158,9 @@ func Migrate(ctx context.Context, url string) error {
 	return nil
 }
 func (s *Store) InTx(ctx context.Context, fn func(*Tx) error) error {
+	if s == nil || s.Pool == nil {
+		return errors.New("PostgreSQL pool not initialized")
+	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -173,7 +207,7 @@ func (s *Store) UpsertUser(ctx context.Context, u model.User) error {
 	return s.InTx(ctx, func(t *Tx) error { return t.UpsertUser(ctx, u) })
 }
 func (s *Store) Register(ctx context.Context, sc model.Scope, owner model.User, title string, caps map[string]bool) error {
-	if !sc.Valid() || sc.ChatID >= 0 || owner.ID <= 0 {
+	if err := s.validScope(sc); err != nil || owner.ID <= 0 {
 		return errors.New("invalid group registration")
 	}
 	return s.InTx(ctx, func(t *Tx) error {
@@ -228,6 +262,15 @@ func (s *Store) Register(ctx context.Context, sc model.Scope, owner model.User, 
 	})
 }
 func (s *Store) ListScopes(ctx context.Context, botID int64) ([]model.Scope, error) {
+	if s == nil {
+		return nil, errors.New("PostgreSQL pool not initialized")
+	}
+	if botID <= 0 || (s.BotID > 0 && botID != s.BotID) {
+		return nil, errors.New("invalid scope bot identity")
+	}
+	if s.Pool == nil {
+		return nil, errors.New("PostgreSQL pool not initialized")
+	}
 	rows, err := s.Pool.Query(ctx, "SELECT bot_id,chat_id FROM platform.group_bot_assignments WHERE bot_id=$1 AND status='ACTIVE' ORDER BY chat_id", botID)
 	if err != nil {
 		return nil, err

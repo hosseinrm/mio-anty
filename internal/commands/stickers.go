@@ -79,6 +79,9 @@ func (e *Engine) stickerCommand(ctx context.Context, k commandContext) (Result, 
 	}
 	operation := map[string]string{"addsticker": "ADD", "createpack": "CREATE", "delsticker": "DELETE_STICKER", "delpack": "DELETE_PACK"}[k.c.Name]
 	if operation == "ADD" || operation == "CREATE" {
+		if e.Telegram == nil {
+			return e.reply(k, "Telegram could not verify this bot's identity for sticker pack creation."), nil
+		}
 		var me model.User
 		if err := e.Telegram.Get(ctx, "getMe", map[string]any{}, &me); err != nil || me.ID != e.BotID || !me.IsBot {
 			return e.reply(k, "Telegram could not verify this bot's identity for sticker pack creation."), nil
@@ -91,7 +94,11 @@ func (e *Engine) stickerCommand(ctx context.Context, k commandContext) (Result, 
 	} else if setName == "" {
 		return e.reply(k, "Reply to a sticker from one of your bot-created packs."), nil
 	}
-	if err := e.Store.UpsertUser(ctx, model.User{ID: k.actor}); err != nil {
+	actor := model.User{ID: k.actor}
+	if k.m.From != nil && k.m.From.ID == k.actor {
+		actor = *k.m.From
+	}
+	if err := e.Store.UpsertUser(ctx, actor); err != nil {
 		return Result{}, err
 	}
 	_, err := e.Store.RequestPackOperation(ctx, k.scope, k.actor, fmt.Sprintf("pack:%d:%d", e.BotID, k.u.ID), operation, setName, spec)

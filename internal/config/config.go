@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -21,6 +23,35 @@ type Config struct {
 	Workers, DBPoolSize, RedisPoolSize, MaxPending int
 	ShutdownTimeout, ReconcileInterval             time.Duration
 	LogLevel                                       string
+}
+
+// LogValue implements slog.LogValuer so accidental logging of Config never exposes secrets.
+func (c Config) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("http_addr", c.HTTPAddr),
+		slog.String("redis_addr", c.RedisAddr),
+		slog.String("redis_user", c.RedisUser),
+		slog.String("telegram_base_url", c.TelegramBaseURL),
+		slog.Int64("bot_id", c.BotID),
+		slog.Int("workers", c.Workers),
+		slog.Int("db_pool_size", c.DBPoolSize),
+		slog.Int("redis_pool_size", c.RedisPoolSize),
+		slog.Int("max_pending", c.MaxPending),
+		slog.Duration("shutdown_timeout", c.ShutdownTimeout),
+		slog.Duration("reconcile_interval", c.ReconcileInterval),
+		slog.String("log_level", c.LogLevel),
+		slog.Bool("database_url_set", c.DatabaseURL != ""),
+		slog.Bool("migration_database_url_set", c.MigrationDatabaseURL != ""),
+		slog.Bool("redis_password_set", c.RedisPassword != ""),
+		slog.Bool("bot_token_set", c.BotToken != ""),
+		slog.Bool("webhook_secret_set", c.WebhookSecret != ""),
+		slog.Bool("data_encryption_key_set", c.DataEncryptionKey != ""),
+	)
+}
+
+// String redacts all credential fields so formatting Config cannot leak secrets.
+func (c Config) String() string {
+	return fmt.Sprintf("Config{HTTPAddr:%q RedisAddr:%q BotID:%d Workers:%d DBPoolSize:%d RedisPoolSize:%d LogLevel:%q}", c.HTTPAddr, c.RedisAddr, c.BotID, c.Workers, c.DBPoolSize, c.RedisPoolSize, c.LogLevel)
 }
 
 func Value(name string) (string, error) {
@@ -64,6 +95,10 @@ func Load(mode string) (Config, error) {
 		}
 		c.BotID = n
 	}
+	c.LogLevel = strings.ToUpper(strings.TrimSpace(c.LogLevel))
+	if c.LogLevel != "INFO" && c.LogLevel != "WARN" && c.LogLevel != "ERROR" && c.LogLevel != "DEBUG" {
+		return c, errors.New("invalid LOG_LEVEL")
+	}
 	if c.MigrationDatabaseURL == "" {
 		c.MigrationDatabaseURL = c.DatabaseURL
 	}
@@ -76,8 +111,19 @@ func Load(mode string) (Config, error) {
 	if c.DatabaseURL == "" || c.BotToken == "" || c.BotID == 0 || len(c.WebhookSecret) < 16 {
 		return c, errors.New("DATABASE_URL, BOT_TOKEN, positive BOT_ID and WEBHOOK_SECRET (16+ characters) required")
 	}
+	if _, _, e := net.SplitHostPort(c.HTTPAddr); e != nil {
+		return c, errors.New("invalid HTTP_ADDR")
+	}
+	if _, _, e := net.SplitHostPort(c.RedisAddr); e != nil {
+		return c, errors.New("invalid REDIS_ADDR")
+	}
 	if strings.ContainsAny(c.WebhookSecret, "\r\n ") || strings.ContainsAny(c.BotToken, "\r\n ") {
 		return c, errors.New("invalid Telegram secret format")
+	}
+	tokenPrefix, tokenSecret, hasColon := strings.Cut(c.BotToken, ":")
+	tokenBotID, tokenErr := strconv.ParseInt(tokenPrefix, 10, 64)
+	if !hasColon || tokenErr != nil || tokenBotID != c.BotID || tokenSecret == "" {
+		return c, errors.New("BOT_TOKEN does not match BOT_ID format")
 	}
 	if c.Workers > 128 || c.DBPoolSize > 1000 || c.RedisPoolSize > 1000 {
 		return c, errors.New("configured concurrency exceeds supported bound")
@@ -111,9 +157,6 @@ func Load(mode string) (Config, error) {
 			}
 			*p = d
 		}
-	}
-	if c.LogLevel != "INFO" && c.LogLevel != "WARN" && c.LogLevel != "ERROR" && c.LogLevel != "DEBUG" {
-		return c, errors.New("invalid LOG_LEVEL")
 	}
 	return c, nil
 }
